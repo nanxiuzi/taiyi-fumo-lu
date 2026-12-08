@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "assets": {
+    "ccdf7f23-20c9-4419-8217-39f1c8f8312e": {
+      "name": "taoist.png",
+      "path": "assets/taoist.png"
+    },
+    "c4089901-774d-460f-b6c3-b742dc919201": {
+      "name": "zombie.png",
+      "path": "assets/zombie.png"
+    },
+    "922a78d5-2cd8-40f5-b7dd-7a398401dfc3": {
+      "name": "ghost.png",
+      "path": "assets/ghost.png"
+    },
+    "b06321ad-01e2-401f-95d2-a1b2bf086f80": {
+      "name": "guard.png",
+      "path": "assets/guard.png"
+    },
+    "ef9b5c93-0af5-4bac-ade1-3b53be782a86": {
+      "name": "boss.png",
+      "path": "assets/boss.png"
+    },
+    "e736d633-ee86-4d95-8fdd-57dbd26c9e69": {
+      "name": "boss_corpse.png",
+      "path": "assets/boss_corpse.png"
+    },
+    "37bc9fda-961f-44db-bf4a-646f8d00090d": {
+      "name": "boss_tree.png",
+      "path": "assets/boss_tree.png"
+    },
+    "628b4a0d-6426-468e-b2f7-856f5b7bb498": {
+      "name": "talisman.png",
+      "path": "assets/talisman.png"
+    },
+    "89156d32-db66-4e26-bd36-bc072ca89cbb": {
+      "name": "sword.png",
+      "path": "assets/sword.png"
+    },
+    "914bba86-ad3f-4edb-a41e-05123fcf9570": {
+      "name": "bgm_night.mp3",
+      "path": "assets/audio/bgm_night.mp3"
+    }
+  }
+}

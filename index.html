@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <meta name="theme-color" content="#071014" />
+  <title>太乙伏魔录 · 青岚守夜</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@400;600;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+
+  <main class="game-shell">
+    <!-- 顶部玄门牌匾 -->
+    <header class="top-bar">
+      <div class="brand">
+        <div class="seal-badge" aria-hidden="true">道</div>
+        <div class="brand-text">
+          <span class="brand-title">太乙伏魔录</span>
+          <small id="stageSubtitle" class="brand-sub">青岚山 · 守夜试炼</small>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <div class="merit-box">
+          <span class="merit-label">本局功德</span>
+          <strong id="score" class="merit-value">0000</strong>
+        </div>
+        <button id="soundBtn" class="icon-btn" type="button" title="音效开关" aria-label="音效开关">音</button>
+        <button id="pauseBtn" class="icon-btn" type="button" title="暂停/继续" aria-label="暂停或继续">停</button>
+      </div>
+    </header>
+
+    <!-- 主战场 -->
+    <section class="stage">
+      <canvas id="game" width="540" height="860"></canvas>
+
+      <!-- 顶部战斗浮层 HUD -->
+      <div class="hud-top">
+        <div class="xp-track" aria-label="灵力进度">
+          <div id="xp" class="xp-fill"></div>
+        </div>
+        <div class="hud-meta">
+          <div class="wave-pill">
+            <span class="pulse-dot"></span>
+            <span id="wave">第一阵</span>
+            <span class="divider">·</span>
+            <span id="timer">00:00</span>
+          </div>
+          <div class="level-pill">
+            炼气 <strong id="level">1</strong> 重
+          </div>
+        </div>
+        <div id="bossBar" class="boss-bar hide">
+          <div class="boss-head">
+            <span id="bossName">山魈妖王</span>
+            <span id="bossHpText">100%</span>
+          </div>
+          <div class="boss-track"><div id="bossHpFill" class="boss-fill"></div></div>
+        </div>
+      </div>
+
+      <!-- 底部操作提示 -->
+      <div id="hint" class="drag-hint">单指拖动或 WASD 游走 · 符箓自动索敌</div>
+
+      <!-- 开局封面浮层 -->
+      <div id="startModal" class="modal">
+        <div class="scroll-card start-card">
+          <div class="corner tl"></div><div class="corner tr"></div>
+          <div class="corner bl"></div><div class="corner br"></div>
+          <div class="seal-stamp small">敕令</div>
+          <h1 class="calligraphy-title">太乙伏魔录</h1>
+          <p id="stageDesc" class="subtitle">青岚夜雾起，百鬼叩山门。御符引雷，守得天明。</p>
+
+          <!-- 三关卡选择 -->
+          <div id="stageList" class="stage-picker" role="radiogroup" aria-label="选择历练关卡"></div>
+
+          <div class="merit-summary">
+            <div class="merit-pill">
+              <span>功德池</span>
+              <strong id="meritPoolStart">0000</strong>
+            </div>
+            <div class="merit-pill">
+              <span>最高功德</span>
+              <strong id="bestScoreStart">0000</strong>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button id="startBtn" class="primary-btn" type="button">拔剑入阵</button>
+            <button id="openCultivateBtn" class="ghost-btn" type="button">功德修炼 · 永久强化</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 局外成长：功德修炼（藏经阁） -->
+      <div id="cultivateModal" class="modal hide">
+        <div class="scroll-card cultivate-card">
+          <div class="corner tl"></div><div class="corner tr"></div>
+          <div class="corner bl"></div><div class="corner br"></div>
+          <div class="modal-kicker">玄门藏经 · 永固道基</div>
+          <h2 class="modal-title">功德修炼</h2>
+          <div class="best-strip compact-strip">
+            <span>当前可用功德</span>
+            <strong id="cultivateMerit">0000</strong>
+          </div>
+          <div id="talentList" class="talent-list"></div>
+          <button id="closeCultivateBtn" class="ghost-btn" type="button">返回山门</button>
+        </div>
+      </div>
+
+      <!-- 升级：择一法门 -->
+      <div id="levelup" class="modal hide">
+        <div class="scroll-card">
+          <div class="corner tl"></div><div class="corner tr"></div>
+          <div class="corner bl"></div><div class="corner br"></div>
+          <div class="modal-kicker">灵力攀升 · 择一法门</div>
+          <h2 class="modal-title">悟道进阶</h2>
+          <p class="modal-desc">道心一动，万邪退散</p>
+          <div id="choices" class="choice-list"></div>
+        </div>
+      </div>
+
+      <!-- 暂停遮罩 -->
+      <div id="pauseModal" class="modal hide">
+        <div class="scroll-card compact-card">
+          <div class="corner tl"></div><div class="corner tr"></div>
+          <div class="corner bl"></div><div class="corner br"></div>
+          <div class="seal-stamp small">静</div>
+          <h2 class="modal-title">暂歇片刻</h2>
+          <p class="modal-desc">调息凝神，再战妖邪</p>
+          <div class="btn-row">
+            <button id="resumeBtn" class="primary-btn" type="button">继续伏魔</button>
+            <button id="pauseRestartBtn" class="ghost-btn" type="button">重入此阵</button>
+            <button id="pauseHomeBtn" class="ghost-btn subtle-btn" type="button">返回山门</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 结算界面 -->
+      <div id="result" class="modal hide">
+        <div class="scroll-card compact-card">
+          <div class="corner tl"></div><div class="corner tr"></div>
+          <div class="corner bl"></div><div class="corner br"></div>
+          <div id="resultSeal" class="seal-stamp">镇</div>
+          <h2 id="resultTitle" class="modal-title">伏魔成功</h2>
+          <p id="resultText" class="modal-desc"></p>
+          <div class="result-grid">
+            <div class="stat-box">
+              <span>入账功德</span>
+              <strong id="resScore">+0000</strong>
+            </div>
+            <div class="stat-box">
+              <span>存活时长</span>
+              <strong id="resTime">00:00</strong>
+            </div>
+            <div class="stat-box">
+              <span>功德总池</span>
+              <strong id="resPool">0000</strong>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button id="restart" class="primary-btn" type="button">再入此阵</button>
+            <div class="btn-split">
+              <button id="resultCultivateBtn" class="ghost-btn" type="button">功德修炼</button>
+              <button id="resultHomeBtn" class="ghost-btn" type="button">切换关卡</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 底部道体与已修法门栏 -->
+    <footer class="bottom-bar">
+      <div class="hp-panel">
+        <div class="hp-head">
+          <span class="hp-label">道体气血</span>
+          <strong class="hp-num"><span id="hp">100</span> / <span id="maxHp">100</span></strong>
+        </div>
+        <div class="hp-track"><div id="hpFill" class="hp-fill"></div></div>
+      </div>
+
+      <div class="skills-panel">
+        <span class="skills-label">已修法门</span>
+        <div id="skillBadges" class="skill-badges">
+          <span class="skill-chip active">符</span>
+        </div>
+      </div>
+    </footer>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>

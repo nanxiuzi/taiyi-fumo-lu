@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- 断戟 -->
+  <line x1="49" y1="10" x2="49" y2="56" stroke="#85788e" stroke-width="3" stroke-linecap="round"/>
+  <path d="M49 10 L56 17 L49 23 Z" fill="#d95a44"/>
+  <!-- 玄铁甲 -->
+  <path d="M17 55 L20 30 L44 30 L47 55 Z" fill="#2e2438" stroke="#6f5a80" stroke-width="1.5"/>
+  <path d="M22 36 L42 36 M21 44 L43 44" stroke="#8f3d32" stroke-width="2"/>
+  <!-- 鬼面头盔 -->
+  <circle cx="32" cy="21" r="10.5" fill="#231c2b" stroke="#8a749e" stroke-width="1.5"/>
+  <path d="M28 11 L32 4 L36 11 Z" fill="#c94a34"/>
+  <!-- 猩红双瞳 -->
+  <rect x="25" y="19" width="5" height="3" rx="1" fill="#ff5e47"/>
+  <rect x="34" y="19" width="5" height="3" rx="1" fill="#ff5e47"/>
+</svg>

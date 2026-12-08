@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="ghostBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#b8f4ff" stop-opacity="0.95"/>
+      <stop offset="65%" stop-color="#5dbad1" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#2c6f85" stop-opacity="0.1"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 10 C20 10, 16 20, 17 34 C17 44, 13 50, 18 55 C23 50, 26 54, 32 58 C38 54, 41 50, 46 55 C51 50, 47 44, 47 34 C48 20, 44 10, 32 10 Z" fill="url(#ghostBody)" stroke="#c7f8ff" stroke-width="1.2"/>
+  <!-- 幽暗双目与鬼火 -->
+  <ellipse cx="26.5" cy="25" rx="2.6" ry="3.6" fill="#0d222b"/>
+  <ellipse cx="37.5" cy="25" rx="2.6" ry="3.6" fill="#0d222b"/>
+  <circle cx="26.5" cy="24.5" r="1" fill="#8fffe0"/>
+  <circle cx="37.5" cy="24.5" r="1" fill="#8fffe0"/>
+  <ellipse cx="32" cy="33" rx="2.2" ry="3" fill="#0d222b" opacity="0.7"/>
+</svg>

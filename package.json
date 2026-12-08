@@ -1,0 +1,17 @@
+{
+  "name": "taiyi-fumo-lu",
+  "version": "0.2.0",
+  "private": true,
+  "description": "太乙伏魔录 · 竖屏国风道士割草小游戏（Web / 微信小游戏规范项目）",
+  "scripts": {
+    "dev": "node scripts/dev-server.js",
+    "build": "node scripts/build.js",
+    "check": "node --check game.js"
+  },
+  "keywords": [
+    "wechat-minigame",
+    "survivor-game",
+    "canvas",
+    "ohmygame"
+  ]
+}

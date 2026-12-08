@@ -1,0 +1,141 @@
+{
+  "version": 2,
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "nodes": [
+    {
+      "id": "asset-taoist",
+      "type": "asset",
+      "position": {
+        "x": 60,
+        "y": 80
+      },
+      "data": {
+        "assetId": "ccdf7f23-20c9-4419-8217-39f1c8f8312e",
+        "mediaType": "image"
+      },
+      "title": "青岚道长 (4帧)"
+    },
+    {
+      "id": "asset-zombie",
+      "type": "asset",
+      "position": {
+        "x": 380,
+        "y": 80
+      },
+      "data": {
+        "assetId": "c4089901-774d-460f-b6c3-b742dc919201",
+        "mediaType": "image"
+      },
+      "title": "清朝僵尸 (2帧)"
+    },
+    {
+      "id": "asset-ghost",
+      "type": "asset",
+      "position": {
+        "x": 680,
+        "y": 80
+      },
+      "data": {
+        "assetId": "922a78d5-2cd8-40f5-b7dd-7a398401dfc3",
+        "mediaType": "image"
+      },
+      "title": "青灯游魂 (2帧)"
+    },
+    {
+      "id": "asset-guard",
+      "type": "asset",
+      "position": {
+        "x": 980,
+        "y": 80
+      },
+      "data": {
+        "assetId": "b06321ad-01e2-401f-95d2-a1b2bf086f80",
+        "mediaType": "image"
+      },
+      "title": "玄甲阴兵 (2帧)"
+    },
+    {
+      "id": "asset-boss1",
+      "type": "asset",
+      "position": {
+        "x": 60,
+        "y": 340
+      },
+      "data": {
+        "assetId": "ef9b5c93-0af5-4bac-ade1-3b53be782a86",
+        "mediaType": "image"
+      },
+      "title": "山魈妖王 (青岚山Boss)"
+    },
+    {
+      "id": "asset-boss2",
+      "type": "asset",
+      "position": {
+        "x": 380,
+        "y": 340
+      },
+      "data": {
+        "assetId": "e736d633-ee86-4d95-8fdd-57dbd26c9e69",
+        "mediaType": "image"
+      },
+      "title": "千年尸王 (义庄Boss)"
+    },
+    {
+      "id": "asset-boss3",
+      "type": "asset",
+      "position": {
+        "x": 680,
+        "y": 340
+      },
+      "data": {
+        "assetId": "37bc9fda-961f-44db-bf4a-646f8d00090d",
+        "mediaType": "image"
+      },
+      "title": "古槐妖姥 (兰若寺Boss)"
+    },
+    {
+      "id": "asset-talisman",
+      "type": "asset",
+      "position": {
+        "x": 980,
+        "y": 340
+      },
+      "data": {
+        "assetId": "628b4a0d-6426-468e-b2f7-856f5b7bb498",
+        "mediaType": "image"
+      },
+      "title": "朱砂雷符"
+    },
+    {
+      "id": "asset-sword",
+      "type": "asset",
+      "position": {
+        "x": 1220,
+        "y": 340
+      },
+      "data": {
+        "assetId": "89156d32-db66-4e26-bd36-bc072ca89cbb",
+        "mediaType": "image"
+      },
+      "title": "太乙飞剑"
+    },
+    {
+      "id": "asset-bgm",
+      "type": "asset",
+      "position": {
+        "x": 60,
+        "y": 600
+      },
+      "data": {
+        "assetId": "914bba86-ad3f-4edb-a41e-05123fcf9570",
+        "mediaType": "audio"
+      },
+      "title": "暗夜古筝箫循环BGM"
+    }
+  ],
+  "edges": [],
+  "id": "f084c52d-9892-4904-b64d-bb7aac0686b7"
+}

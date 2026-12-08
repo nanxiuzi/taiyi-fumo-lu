@@ -1,0 +1,15 @@
+{
+  "description": "太乙伏魔录 - 微信小游戏项目配置",
+  "compileType": "game",
+  "libVersion": "latest",
+  "appid": "touristappid",
+  "projectname": "taiyi-fumo-lu",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": false
+  },
+  "condition": {}
+}
