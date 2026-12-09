@@ -163,7 +163,12 @@
   ];
 
   function loadSave() {
-    const legacyBest = Number(localStorage.getItem(LEGACY_KEY) || 0);
+    let legacyBest = 0;
+    try {
+      legacyBest = Number(localStorage.getItem(LEGACY_KEY) || 0);
+    } catch (_) {
+      // 受限环境（如无 allow-same-origin 的 iframe）：localStorage 访问直接抛错，降级为纯内存存档
+    }
     const fallback = {
       merit: 0,
       bestScore: legacyBest,
