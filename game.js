@@ -339,6 +339,29 @@ window.addEventListener('unhandledrejection', (e) => {
     return true;
   }
 
+  // 精灵贴图加载诊断：贴图未全部就绪时在右上角给出可见计数（真机/受限环境排查用）
+  function drawSpriteDiag() {
+    const keys = Object.keys(sprites);
+    let ready = 0;
+    for (const key of keys) {
+      const s = sprites[key];
+      if (s.img.complete && s.img.naturalWidth > 0) ready += 1;
+    }
+    if (ready === keys.length) return;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = 'rgba(6, 14, 18, 0.82)';
+    ctx.fillRect(W - 172, 8, 164, 26);
+    ctx.strokeStyle = '#c94a34';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(W - 172, 8, 164, 26);
+    ctx.fillStyle = '#ebc878';
+    ctx.font = '13px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('贴图加载中 ' + ready + '/' + keys.length, W - 162, 26);
+    ctx.restore();
+  }
+
   // =========================================================
   // 4. 真实国风音频管线（循环 BGM + WAV 音效池 + Web Audio 兜底）
   // =========================================================
@@ -2281,6 +2304,9 @@ window.addEventListener('unhandledrejection', (e) => {
       ctx.beginPath();
       ctx.arc(0, 0, 16, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = '#6bc0a0';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -2373,6 +2399,9 @@ window.addEventListener('unhandledrejection', (e) => {
         ctx.beginPath();
         ctx.arc(0, 0, e.r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = e.kind === 'boss' ? '#c94a34' : '#8fb8a8';
+        ctx.lineWidth = 2;
+        ctx.stroke();
       }
       ctx.restore();
 
@@ -2586,6 +2615,7 @@ window.addEventListener('unhandledrejection', (e) => {
     }
     drawRadar();
     drawJoystick();
+    drawSpriteDiag();
 
     ctx.restore();
   }
