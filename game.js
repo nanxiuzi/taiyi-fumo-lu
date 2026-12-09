@@ -1,3 +1,48 @@
+// 启动诊断：任何未捕获错误都直接画到画布/页面上，便于真机与受限环境排查
+window.__taiyiBoot = { ok: false, errs: [] };
+window.__taiyiShowError = function (msg) {
+  try {
+    const cv = document.querySelector('#game');
+    if (cv && cv.getContext) {
+      const c2 = cv.getContext('2d');
+      if (c2) {
+        c2.setTransform(1, 0, 0, 1, 0, 0);
+        c2.fillStyle = '#060e12';
+        c2.fillRect(0, 0, cv.width, cv.height);
+        c2.fillStyle = '#c94a34';
+        c2.font = 'bold 26px sans-serif';
+        c2.textAlign = 'left';
+        const lines = String(msg).split('\n').slice(0, 8);
+        lines.forEach((ln, i) => c2.fillText(ln.slice(0, 46), 16, 60 + i * 34));
+        c2.fillStyle = '#ebc878';
+        c2.font = '20px sans-serif';
+        c2.fillText('请将此画面截图发给开发者', 16, cv.height - 30);
+      }
+    }
+  } catch (_) {}
+  try {
+    let pre = document.querySelector('#bootError');
+    if (!pre) {
+      pre = document.createElement('pre');
+      pre.id = 'bootError';
+      pre.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#060e12;color:#ff6b4a;font:12px monospace;padding:8px;white-space:pre-wrap;margin:0';
+      (document.body || document.documentElement).appendChild(pre);
+    }
+    pre.textContent = '启动错误: ' + msg;
+    document.title = '启动错误 - 太乙伏魔录';
+  } catch (_) {}
+};
+window.addEventListener('error', (e) => {
+  const msg = (e && e.error && e.error.stack) || (e && e.message) || String(e);
+  window.__taiyiBoot.errs.push(msg);
+  window.__taiyiShowError(msg);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const msg = 'Promise: ' + ((e && e.reason && (e.reason.stack || e.reason.message)) || String(e && e.reason));
+  window.__taiyiBoot.errs.push(msg);
+  window.__taiyiShowError(msg);
+});
+
 (() => {
   const canvas = document.querySelector('#game');
   const ctx = canvas.getContext('2d');
@@ -2947,4 +2992,6 @@
   updateHud();
   initPlatformBridge();
   requestAnimationFrame(loop);
+  // 初始化全部完成：标记启动成功（诊断面板不会出现）
+  if (window.__taiyiBoot) window.__taiyiBoot.ok = true;
 })();
