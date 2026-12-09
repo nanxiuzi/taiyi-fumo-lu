@@ -407,6 +407,18 @@
 
   const keys = new Set();
   const pointer = { active: false, x: WORLD_W / 2, y: WORLD_H / 2 };
+  // 悬浮摇杆：触摸屏浮动摇杆状态（屏幕逻辑坐标）
+  const joystick = {
+    touchId: null,
+    originX: 0,
+    originY: 0,
+    knobX: 0,
+    knobY: 0,
+    vec: { x: 0, y: 0 }, // 归一化模拟量（长度 <= 1）
+  };
+  const JOY_R = 62;   // 摇杆底座半径
+  const JOY_DEAD = 7; // 死区半径
+  const JOY_MAX = 52; // 摇杆头最大偏移
   const camX = { v: 0 };
   const camY = { v: 0 };
   const camDir = { x: 0, y: -1 };
@@ -1380,17 +1392,26 @@
     if (keys.has('s') || keys.has('arrowdown')) my += 1;
     if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
     if (keys.has('d') || keys.has('arrowright')) mx += 1;
+    // 摇杆模拟量叠加（长度 <= 1，与键盘同权）
+    if (joystick.touchId !== null) {
+      mx += joystick.vec.x;
+      my += joystick.vec.y;
+    }
 
     player.moving = false;
     if (mx !== 0 || my !== 0) {
       const len = Math.hypot(mx, my);
-      const dx = (mx / len) * player.speed * dt;
-      const dy = (my / len) * player.speed * dt;
-      player.x += dx;
-      player.y += dy;
-      if (Math.abs(mx) > 0.05) player.facing = mx > 0 ? 1 : -1;
-      player.moving = true;
-      hasMoved = true;
+      if (len > 0.0001) {
+        // 键盘输入长度 = 1；含摇杆模拟量时长度 <= 1，轻推减速
+        const mag = Math.min(len, 1);
+        const dx = (mx / len) * mag * player.speed * dt;
+        const dy = (my / len) * mag * player.speed * dt;
+        player.x += dx;
+        player.y += dy;
+        if (Math.abs(mx) > 0.05) player.facing = mx > 0 ? 1 : -1;
+        player.moving = true;
+        hasMoved = true;
+      }
     } else if (pointer.active) {
       const dx = pointer.x - player.x;
       const dy = pointer.y - player.y;
@@ -1779,8 +1800,6 @@
         w.x = rand(0, WORLD_W);
       }
     });
-
-    drawRadar();
 
     updateHud();
   }
@@ -2515,8 +2534,48 @@
       }
       ctx.setLineDash([]);
     }
-    ctx.restore();
+    drawRadar();
+    drawJoystick();
 
+    ctx.restore();
+  }
+
+  // 悬浮摇杆：屏幕空间绘制（触摸时显示，轻推渐隐底座）
+  function drawJoystick() {
+    if (joystick.touchId === null) return;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const push = Math.hypot(joystick.vec.x, joystick.vec.y);
+    const baseAlpha = 0.55 - push * 0.35;
+    // 外圈底座
+    ctx.globalAlpha = baseAlpha;
+    ctx.strokeStyle = '#f3ead6';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(joystick.originX, joystick.originY, JOY_R, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(13, 26, 32, 0.28)';
+    ctx.beginPath();
+    ctx.arc(joystick.originX, joystick.originY, JOY_R, 0, Math.PI * 2);
+    ctx.fill();
+    // 方位刻度：四向短线
+    ctx.strokeStyle = 'rgba(243, 234, 214, 0.5)';
+    ctx.lineWidth = 2;
+    [[0, -1], [0, 1], [-1, 0], [1, 0]].forEach(([ax, ay]) => {
+      ctx.beginPath();
+      ctx.moveTo(joystick.originX + ax * (JOY_R - 12), joystick.originY + ay * (JOY_R - 12));
+      ctx.lineTo(joystick.originX + ax * (JOY_R - 5), joystick.originY + ay * (JOY_R - 5));
+      ctx.stroke();
+    });
+    // 摇杆头（朱砂色实心圆 + 描边）
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = '#c94a34';
+    ctx.beginPath();
+    ctx.arc(joystick.knobX, joystick.knobY, 21, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ebc878';
+    ctx.lineWidth = 2;
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -2533,20 +2592,65 @@
     const rect = canvas.getBoundingClientRect();
     const clientX = e.touches ? e.touches[0].clientX : e.clientX;
     const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-    // 屏幕坐标 → 世界坐标（加上镜头偏移）
-    pointer.x = clamp(((clientX - rect.left) / rect.width) * W + camX.v, 0, WORLD_W);
-    pointer.y = clamp(((clientY - rect.top) / rect.height) * H + camY.v, 0, WORLD_H);
+    // 屏幕坐标 → 逻辑屏幕坐标；鼠标点击跟随再用镜头偏移转世界坐标
+    const sx = ((clientX - rect.left) / rect.width) * W;
+    const sy = ((clientY - rect.top) / rect.height) * H;
+    // 触摸按下：在按点处召唤悬浮摇杆（游戏进行中才接管）
+    if (e.pointerType === 'touch' && joystick.touchId === null && state === 'playing') {
+      joystick.touchId = e.pointerId;
+      joystick.originX = sx;
+      joystick.originY = sy;
+      joystick.knobX = sx;
+      joystick.knobY = sy;
+      joystick.vec = { x: 0, y: 0 };
+      return;
+    }
+    // 该触点的移动：更新摇杆头与模拟量（死区内归零）
+    if (joystick.touchId !== null && e.pointerId === joystick.touchId) {
+      let ox = sx - joystick.originX;
+      let oy = sy - joystick.originY;
+      const od = Math.hypot(ox, oy);
+      if (od > JOY_MAX) {
+        ox = (ox / od) * JOY_MAX;
+        oy = (oy / od) * JOY_MAX;
+      }
+      joystick.knobX = joystick.originX + ox;
+      joystick.knobY = joystick.originY + oy;
+      if (od < JOY_DEAD) {
+        joystick.vec = { x: 0, y: 0 };
+      } else {
+        const m = Math.min(1, (od - JOY_DEAD) / (JOY_MAX - JOY_DEAD));
+        joystick.vec = { x: (ox / od) * m, y: (oy / od) * m };
+      }
+      return;
+    }
+    pointer.x = clamp(sx + camX.v, 0, WORLD_W);
+    pointer.y = clamp(sy + camY.v, 0, WORLD_H);
+  }
+
+  function releaseJoystick(e) {
+    if (joystick.touchId === null) return;
+    if (!e || e.pointerId === joystick.touchId) {
+      joystick.touchId = null;
+      joystick.vec = { x: 0, y: 0 };
+    }
   }
 
   canvas.addEventListener('pointerdown', (e) => {
-    pointer.active = true;
+    pointer.active = e.pointerType !== 'touch';
     setPointerFromEvent(e);
   });
   window.addEventListener('pointermove', (e) => {
-    if (pointer.active) setPointerFromEvent(e);
+    const engaged = e.pointerType === 'touch' ? joystick.touchId !== null : pointer.active;
+    if (engaged) setPointerFromEvent(e);
   });
-  window.addEventListener('pointerup', () => {
-    pointer.active = false;
+  window.addEventListener('pointerup', (e) => {
+    releaseJoystick(e);
+    if (e.pointerType !== 'touch') pointer.active = false;
+  });
+  window.addEventListener('pointercancel', (e) => {
+    releaseJoystick(e);
+    if (e.pointerType !== 'touch') pointer.active = false;
   });
 
   window.addEventListener('keydown', (e) => {
@@ -2791,6 +2895,10 @@
       exp,
       expNeed,
       combo,
+      joystick: {
+        active: joystick.touchId !== null,
+        vec: { ...joystick.vec },
+      },
       hp: Math.ceil(player.hp),
       maxHp: Math.ceil(player.maxHp),
       meritPool: save.merit,
