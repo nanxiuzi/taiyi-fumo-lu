@@ -342,7 +342,16 @@ window.addEventListener('unhandledrejection', (e) => {
 
   // 精灵贴图加载诊断：贴图未全部就绪时在右上角给出可见计数（真机/受限环境排查用）
   let nanFixes = 0;
+  // 代码版本角标：用户一眼确认运行的是新代码（对抗陈旧缓存的终极诊断；升版时同步改此处与 index.html 的 ?v=）
+  const BUILD_TAG = 'V3';
   function drawSpriteDiag() {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = state === 'playing' ? 'rgba(235, 200, 120, 0.4)' : 'rgba(235, 200, 120, 0.78)';
+    ctx.font = (state === 'playing' ? 10 : 13) + 'px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('代码 ' + BUILD_TAG, 10, H - 12);
+    ctx.restore();
     if (nanFixes > 0) {
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);

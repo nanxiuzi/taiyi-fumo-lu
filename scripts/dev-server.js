@@ -22,6 +22,12 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
+  // 站点图标：内联 SVG（朱砂印·鎏金太），消除 /favicon.ico 404 噪音
+  if (urlPath === '/favicon.ico') {
+    res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-cache' });
+    res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#c94a34"/><text x="32" y="47" font-size="42" text-anchor="middle" fill="#ebc878" font-family="serif" font-weight="bold">太</text></svg>');
+    return;
+  }
   // 主页统一返回单文件内联版：一个请求即完整游戏，规避 game.js/贴图被缓存或拦截
   if (urlPath === '/' || urlPath === '/index.html') {
     const singlePath = path.join(ROOT, 'single.html');

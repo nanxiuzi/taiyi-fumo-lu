@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
   <meta name="theme-color" content="#071014" />
+  <!-- 内联 favicon（朱砂印·鎏金太）：不再请求 /favicon.ico，消除 404 噪音 -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23c94a34'/%3E%3Ctext x='32' y='47' font-size='42' text-anchor='middle' fill='%23ebc878' font-family='serif' font-weight='bold'%3E%E5%A4%AA%3C/text%3E%3C/svg%3E" />
   <title>太乙伏魔录 · 青岚守夜</title>
   <!-- 字体本地化：全部分片在 assets/fonts/，离线可用（微信小游戏/无网环境不再请求 gstatic） -->
   <link rel="stylesheet" href="assets/fonts/fonts.css" />
@@ -357,7 +359,7 @@
     </footer>
   </main>
 
-  <script type="module" src="platform.js"></script>
+  <script type="module" src="platform.js?v=3"></script>
   <script>
 // 启动诊断：任何未捕获错误都直接画到画布/页面上，便于真机与受限环境排查
 window.__taiyiBoot = { ok: false, errs: [] };
@@ -703,7 +705,16 @@ window.addEventListener('unhandledrejection', (e) => {
 
   // 精灵贴图加载诊断：贴图未全部就绪时在右上角给出可见计数（真机/受限环境排查用）
   let nanFixes = 0;
+  // 代码版本角标：用户一眼确认运行的是新代码（对抗陈旧缓存的终极诊断；升版时同步改此处与 index.html 的 ?v=）
+  const BUILD_TAG = 'V3';
   function drawSpriteDiag() {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = state === 'playing' ? 'rgba(235, 200, 120, 0.4)' : 'rgba(235, 200, 120, 0.78)';
+    ctx.font = (state === 'playing' ? 10 : 13) + 'px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('代码 ' + BUILD_TAG, 10, H - 12);
+    ctx.restore();
     if (nanFixes > 0) {
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);

@@ -39,12 +39,12 @@ if (!html.includes('</head>')) {
 }
 html = html.replace('</head>', inject + '</head>');
 
-// 2. game.js 内联，替换外链 script 标签
-const tag = '<script src="game.js"></script>';
-if (!html.includes(tag)) {
-  throw new Error('index.html 缺少 ' + tag);
+// 2. game.js 内联，替换外链 script 标签（允许带 ?v= 版本号参数以对抗陈旧缓存）
+const tagRe = /<script src="game\.js(\?[^"]*)?"><\/script>/;
+if (!tagRe.test(html)) {
+  throw new Error('index.html 缺少 game.js 外链 script 标签');
 }
-html = html.replace(tag, () => '<script>\n' + gameJs + '\n</script>');
+html = html.replace(tagRe, () => '<script>\n' + gameJs + '\n</script>');
 
 fs.writeFileSync(OUT, html);
 const kb = Math.round(fs.statSync(OUT).size / 1024);

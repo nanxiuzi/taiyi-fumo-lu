@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
   <meta name="theme-color" content="#071014" />
+  <!-- 内联 favicon（朱砂印·鎏金太）：不再请求 /favicon.ico，消除 404 噪音 -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23c94a34'/%3E%3Ctext x='32' y='47' font-size='42' text-anchor='middle' fill='%23ebc878' font-family='serif' font-weight='bold'%3E%E5%A4%AA%3C/text%3E%3C/svg%3E" />
   <title>太乙伏魔录 · 青岚守夜</title>
   <!-- 字体本地化：全部分片在 assets/fonts/，离线可用（微信小游戏/无网环境不再请求 gstatic） -->
   <link rel="stylesheet" href="assets/fonts/fonts.css" />
@@ -355,7 +357,7 @@
     </footer>
   </main>
 
-  <script type="module" src="platform.js"></script>
-  <script src="game.js"></script>
+  <script type="module" src="platform.js?v=3"></script>
+  <script src="game.js?v=3"></script>
 </body>
 </html>
