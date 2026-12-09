@@ -1,0 +1,19 @@
+{
+  "description": "太乙伏魔录（青岚守夜）微信小游戏导出工程",
+  "packOptions": {
+    "ignore": []
+  },
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": false,
+    "newFeature": true
+  },
+  "compileType": "game",
+  "libVersion": "3.4.0",
+  "appid": "touristappid",
+  "projectname": "taiyi-fumo-lu",
+  "condition": {}
+}

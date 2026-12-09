@@ -61,6 +61,7 @@
           </div>
           <div class="boss-track"><div id="bossHpFill" class="boss-fill"></div></div>
         </div>
+        <div id="comboBanner" class="combo-banner hide" aria-live="polite"></div>
       </div>
 
       <!-- 底部操作提示 -->
@@ -91,7 +92,15 @@
 
           <div class="btn-row">
             <button id="startBtn" class="primary-btn" type="button">拔剑入阵</button>
-            <button id="openCultivateBtn" class="ghost-btn" type="button">功德修炼 · 永久强化</button>
+            <div class="btn-split">
+              <button id="openCultivateBtn" class="ghost-btn" type="button">功德修炼</button>
+              <button id="openRankBtn" class="ghost-btn hide" type="button">天榜排行</button>
+            </div>
+          </div>
+
+          <div id="authBar" class="auth-bar hide">
+            <span id="authName" class="auth-name">访客道友 · 本地存档</span>
+            <button id="authActionBtn" class="auth-btn" type="button">登录同步云存档</button>
           </div>
         </div>
       </div>
@@ -117,10 +126,53 @@
         <div class="scroll-card">
           <div class="corner tl"></div><div class="corner tr"></div>
           <div class="corner bl"></div><div class="corner br"></div>
-          <div class="modal-kicker">灵力攀升 · 择一法门</div>
-          <h2 class="modal-title">悟道进阶</h2>
-          <p class="modal-desc">道心一动，万邪退散</p>
-          <div id="choices" class="choice-list"></div>
+          <div class="seal-stamp small">灵签</div>
+          <div class="modal-kicker">灵力攀升 · 八卦灵签</div>
+          <h2 class="modal-title">摇签问道</h2>
+          <p class="modal-desc">心诚则灵，一签定法门</p>
+          <button id="divineTube" class="divine-tube" type="button" aria-label="摇签筒">
+            <span class="tube-sticks">
+              <i></i><i></i><i></i><i></i><i></i>
+            </span>
+            <span class="tube-label">八卦签筒</span>
+          </button>
+          <p id="divineHint" class="divine-hint">点击签筒 · 摇出本命灵签</p>
+          <div id="divineSlip" class="divine-slip hide">
+            <div class="slip-head">
+              <span id="slipGrade" class="slip-grade">中吉签</span>
+              <span class="slip-no">第 <b id="slipNumber">一</b> 签</span>
+            </div>
+            <div class="slip-body">
+              <div id="slipGlyph" class="slip-glyph">雷</div>
+              <div class="slip-info">
+                <div class="slip-name-row">
+                  <span id="slipName" class="slip-name">五雷散</span>
+                  <span id="slipTag" class="slip-tag">弹道</span>
+                </div>
+                <div id="slipDesc" class="slip-desc">每次多发 2 枚雷符，伤害 +3</div>
+              </div>
+            </div>
+            <div id="slipNote" class="slip-note">解曰：吉人天相，仙缘已至</div>
+          </div>
+          <button id="acceptDivineBtn" class="primary-btn hide" type="button">受签入阵</button>
+          <button id="refreshChoicesBtn" class="ad-btn" type="button">
+            <span class="ad-badge">秘卷</span>
+            <span>观影再摇一签</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 精英掉落：玄门宝匣 -->
+      <div id="chestModal" class="modal hide">
+        <div class="scroll-card compact-card">
+          <div class="corner tl"></div><div class="corner tr"></div>
+          <div class="corner bl"></div><div class="corner br"></div>
+          <div class="seal-stamp small">宝匣</div>
+          <div class="modal-kicker">斩杀精英 · 天降玄赐</div>
+          <h2 class="modal-title">玄门宝匣</h2>
+          <p id="chestDesc" class="modal-desc">灵光乍现，同得数重法门加持</p>
+          <div id="chestRewards" class="chest-rewards"></div>
+          <button id="closeChestBtn" class="primary-btn" type="button">收下赐福</button>
         </div>
       </div>
 
@@ -136,6 +188,25 @@
             <button id="resumeBtn" class="primary-btn" type="button">继续伏魔</button>
             <button id="pauseRestartBtn" class="ghost-btn" type="button">重入此阵</button>
             <button id="pauseHomeBtn" class="ghost-btn subtle-btn" type="button">返回山门</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 阵亡满血复活（激励视频广告位） -->
+      <div id="reviveModal" class="modal hide">
+        <div class="scroll-card compact-card">
+          <div class="corner tl"></div><div class="corner tr"></div>
+          <div class="corner bl"></div><div class="corner br"></div>
+          <div class="seal-stamp small">续命</div>
+          <div class="modal-kicker">道体垂危 · 一线生机</div>
+          <h2 class="modal-title">是否逆天续命？</h2>
+          <p class="modal-desc">每局可借玄门秘卷满血复生一次，并震退周围妖邪</p>
+          <div class="btn-row">
+            <button id="reviveAdBtn" class="ad-btn primary-ad-btn" type="button">
+              <span class="ad-badge">秘卷</span>
+              <span>观影复活 · 道体回春</span>
+            </button>
+            <button id="skipReviveBtn" class="ghost-btn subtle-btn" type="button">直接结算</button>
           </div>
         </div>
       </div>
@@ -162,12 +233,52 @@
               <strong id="resPool">0000</strong>
             </div>
           </div>
+          <div id="rankResultHint" class="rank-result-hint hide"></div>
           <div class="btn-row">
+            <button id="doubleMeritBtn" class="ad-btn primary-ad-btn" type="button">
+              <span class="ad-badge">秘卷</span>
+              <span>观影领取双倍功德</span>
+            </button>
             <button id="restart" class="primary-btn" type="button">再入此阵</button>
             <div class="btn-split">
               <button id="resultCultivateBtn" class="ghost-btn" type="button">功德修炼</button>
               <button id="resultHomeBtn" class="ghost-btn" type="button">切换关卡</button>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 天榜功德排行榜 -->
+      <div id="rankModal" class="modal hide">
+        <div class="scroll-card cultivate-card">
+          <div class="corner tl"></div><div class="corner tr"></div>
+          <div class="corner bl"></div><div class="corner br"></div>
+          <div class="modal-kicker">玄门封神 · 单局功德榜</div>
+          <h2 class="modal-title">天榜排行</h2>
+          <div id="rankMeStrip" class="best-strip compact-strip">
+            <span>我的战绩</span>
+            <strong id="rankMeText">暂未上榜</strong>
+          </div>
+          <div id="rankList" class="rank-list"></div>
+          <button id="closeRankBtn" class="ghost-btn" type="button">返回山门</button>
+        </div>
+      </div>
+
+      <!-- Web 端激励视频模拟秘卷弹窗 -->
+      <div id="adModal" class="modal hide ad-overlay">
+        <div class="scroll-card compact-card">
+          <div class="corner tl"></div><div class="corner tr"></div>
+          <div class="corner bl"></div><div class="corner br"></div>
+          <div class="modal-kicker">玄门激励秘卷 · 广告预览</div>
+          <h2 id="adTitle" class="modal-title">秘卷研读</h2>
+          <p id="adDesc" class="modal-desc">观看完整后领取玄门赐福</p>
+          <div class="ad-progress-track">
+            <div id="adProgressFill" class="ad-progress-fill"></div>
+          </div>
+          <div id="adCountdown" class="ad-countdown">还需观看 3 秒</div>
+          <div class="btn-row">
+            <button id="adClaimBtn" class="primary-btn" type="button" disabled>秘卷研读中...</button>
+            <button id="adCancelBtn" class="ghost-btn subtle-btn" type="button">放弃赐福</button>
           </div>
         </div>
       </div>
@@ -192,6 +303,7 @@
     </footer>
   </main>
 
+  <script type="module" src="platform.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

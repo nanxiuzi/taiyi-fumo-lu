@@ -19,11 +19,16 @@ function copyRecursive(src, dest) {
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(DIST, { recursive: true });
 
-for (const item of ['index.html', 'styles.css', 'game.js', 'assets']) {
+for (const item of ['index.html', 'styles.css', 'platform.js', 'game.js', 'assets', 'src']) {
   const src = path.join(ROOT, item);
   if (fs.existsSync(src)) {
     copyRecursive(src, path.join(DIST, item));
   }
+}
+
+const manifestSrc = path.join(ROOT, 'public', 'manifest.json');
+if (fs.existsSync(manifestSrc)) {
+  fs.copyFileSync(manifestSrc, path.join(DIST, 'manifest.json'));
 }
 
 console.log('Built static web bundle into dist/');

@@ -22,7 +22,7 @@ const MIME = {
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
   let relPath = decodeURIComponent(urlPath === '/' ? '/index.html' : urlPath);
-  const filePath = path.resolve(ROOT, '.' + relPath);
+  let filePath = path.resolve(ROOT, '.' + relPath);
 
   if (!filePath.startsWith(ROOT)) {
     res.writeHead(403);
@@ -30,18 +30,34 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  fs.stat(filePath, (err, stats) => {
-    if (err || !stats.isFile()) {
-      res.writeHead(404);
-      res.end('Not Found');
-      return;
-    }
-    const ext = path.extname(filePath).toLowerCase();
+  const sendFile = (target) => {
+    const ext = path.extname(target).toLowerCase();
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Cache-Control': 'no-cache',
     });
-    fs.createReadStream(filePath).pipe(res);
+    fs.createReadStream(target).pipe(res);
+  };
+
+  fs.stat(filePath, (err, stats) => {
+    if (!err && stats.isFile()) {
+      sendFile(filePath);
+      return;
+    }
+    const publicPath = path.resolve(ROOT, 'public', '.' + relPath);
+    if (publicPath.startsWith(path.join(ROOT, 'public'))) {
+      fs.stat(publicPath, (pubErr, pubStats) => {
+        if (!pubErr && pubStats.isFile()) {
+          sendFile(publicPath);
+          return;
+        }
+        res.writeHead(404);
+        res.end('Not Found');
+      });
+      return;
+    }
+    res.writeHead(404);
+    res.end('Not Found');
   });
 });
 
