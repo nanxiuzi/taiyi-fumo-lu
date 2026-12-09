@@ -3105,7 +3105,6 @@ function resetRun() {
   lightningFx = [];
   skillFx = [];
   warnings = [];
-  decorSeed = (Date.now() % 100000) + decorSeedTick * 977;
   wisps.length = 0;
   sceneryFx.length = 0;
   worldDecor.length = 0;

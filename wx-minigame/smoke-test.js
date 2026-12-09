@@ -99,10 +99,12 @@ function loadGame(wxStub) {
   global.requestAnimationFrame = (fn) => { rafQueue.push(fn); return rafQueue.length; };
   const gamePath = path.join(__dirname, 'game.js');
   const src = fs.readFileSync(gamePath, 'utf8');
+  // 以严格模式编译：微信开发者工具 es6 转换会注入 'use strict'，
+  // 未声明变量赋值等隐患在真机炸、非严格下却能混过 —— 测试必须与真机同严格度
   const m = new Module('wx-game-under-test', module.parent);
   m.filename = gamePath;
   m.paths = Module._nodeModulePaths(path.dirname(gamePath));
-  m._compile(src, gamePath);
+  m._compile('"use strict";\n' + src, gamePath);
   // 保持 rAF 桩常驻（loop 内部递归调用 requestAnimationFrame）
   // 虚拟时钟：每次 step 按 ms 推进，模拟真实帧间隔
   let vnow = Date.now();
