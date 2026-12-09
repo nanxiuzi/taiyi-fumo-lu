@@ -18,9 +18,15 @@ function copyRecursive(src, dest, filter) {
   }
 }
 
-fs.rmSync(DIST_WX, { recursive: true, force: true });
+// 清空旧内容：目录被微信开发者工具占用时 rmSync 会 EBUSY，改为逐项删除、跳过被锁定项
 fs.mkdirSync(DIST_WX, { recursive: true });
-
+for (const entry of fs.readdirSync(DIST_WX)) {
+  try {
+    fs.rmSync(path.join(DIST_WX, entry), { recursive: true, force: true });
+  } catch (err) {
+    console.warn(`跳过被占用的旧文件 ${entry}：${err.code || err.message}`);
+  }
+}
 copyRecursive(WX_SRC, DIST_WX, (p) => !p.endsWith('smoke-test.js'));
 copyRecursive(path.join(ROOT, 'assets'), path.join(DIST_WX, 'assets'), (p) => {
   // 微信主包限 4MB：web 字体（约 9.8MB）不进小游戏包，wx 入口为 canvas 自绘不依赖它们
