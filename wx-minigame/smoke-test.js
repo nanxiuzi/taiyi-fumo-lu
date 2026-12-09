@@ -133,8 +133,9 @@ async function main() {
   const D = () => globalThis.__OHMYGAME_PLAYTEST__.debug;
 
   const stepMany = (n, ms = 16.7) => { for (let i = 0; i < n; i++) handle.step(ms); };
-  // 视口换算：逻辑 540x860 → 物理 780x1688 → 触摸 clientXY = 物理 / dpr(2)
-  const phys = (lx, ly) => ({ x: (lx * 1.4444) / 2, y: (ly * 1.4444 + 223) / 2 });
+  // 视口换算：逻辑 540x860 → 屏幕 CSS 像素（390x844）：cssScale=390/540≈0.7222, cssOffY≈111.4
+  // 触摸事件坐标即 CSS 像素（新坐标系），与真机 wx 触摸事件一致
+  const phys = (lx, ly) => ({ x: lx * 0.7222, y: ly * 0.7222 + 111.44 });
   // UI 点击 = 先渲染刷新热点表 → 触摸 → 再渲染两帧
   const tapL = (lx, ly) => {
     stepMany(2);
@@ -174,7 +175,14 @@ async function main() {
   stepMany(120);
   s = P();
   check('刷怪进行中', s.enemies > 0, `enemies=${s.enemies}`);
-  check('符箓自动射击', s.shots > 0 || s.enemies === 0, `shots=${s.shots}`);
+  // 自动射击有随机性（敌人需进射程）：有界等待最多 6 秒
+  let fired = s.shots > 0;
+  for (let i = 0; i < 360 && !fired; i++) {
+    handle.step(16.7);
+    if (P().shots > 0) fired = true;
+  }
+  s = P();
+  check('符箓自动射击', fired || s.enemies === 0, `shots=${s.shots}`);
 
   console.log('\n== 4. 摇杆移动 + NaN 防火墙 ==');
   const startX = D().player.x;
@@ -302,7 +310,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V5' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V6' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);

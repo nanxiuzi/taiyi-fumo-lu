@@ -355,7 +355,7 @@ let comboBannerText = '';
 let hintTimer = 7;
 let tubeShakeT = 0;
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V5';
+const BUILD_LABEL = 'WX-V6';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -1643,7 +1643,7 @@ function drawRadar() {
   const sx = RW / WORLD_W;
   const sy = RH / WORLD_H;
   ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  vp.resetTransform(ctx);
   ctx.globalAlpha = 0.82;
   ctx.fillStyle = 'rgba(10, 20, 24, 0.72)';
   ctx.strokeStyle = 'rgba(235, 200, 120, 0.5)';
@@ -1908,7 +1908,6 @@ function drawEnemies() {
 function drawJoystick() {
   if (joystick.touchId === null) return;
   ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
   const push = Math.hypot(joystick.vec.x, joystick.vec.y);
   const baseAlpha = 0.55 - push * 0.35;
   ctx.globalAlpha = baseAlpha;
@@ -2761,7 +2760,7 @@ function drawResultModal() {
 
 function drawBuildDiag() {
   ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  vp.resetTransform(ctx);
   ctx.globalAlpha = state === 'playing' ? 0.4 : 0.78;
   ctx.fillStyle = '#ebc878';
   ctx.font = '10px sans-serif';
@@ -2955,8 +2954,9 @@ function onTouchStart(e) {
 
   if (state === 'playing' && joystick.touchId === null) {
     joystick.touchId = t.identifier !== undefined ? t.identifier : 0;
-    joystick.originX = clamp(p.x, 90, W - 90);
-    joystick.originY = clamp(p.y, 150, H - 90);
+    // 悬浮摇杆：全屏任意位置按下即生成（屏幕上下安全区除外）
+    joystick.originX = clamp(p.x, 60, W - 60);
+    joystick.originY = clamp(p.y, 120, H - 70);
     joystick.knobX = joystick.originX;
     joystick.knobY = joystick.originY;
     joystick.vec = { x: 0, y: 0 };
@@ -3129,25 +3129,54 @@ function returnToStart() {
   syncBgmState();
 }
 
+// —— 屏显错误诊断（真机无 DevTools 时可见）——
+let fatalErr = '';
+function drawFatal(errText) {
+  vp.resetTransform(ctx);
+  ctx.fillStyle = '#060e12';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#c94a34';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText('运行出错 WX-V6', 20, 30);
+  ctx.font = '12px monospace';
+  ctx.fillStyle = '#ebc878';
+  const lines = String(errText || '').split('\n');
+  let y = 70;
+  for (let i = 0; i < lines.length && y < H - 20; i++) {
+    ctx.fillText(lines[i].slice(0, 46), 20, y);
+    y += 16;
+  }
+}
+
 function loop(now) {
-  // 优先用 rAF 时间戳（真机/微信小游戏均传入），无参时回退 Date.now()
-  const t = Number.isFinite(now) ? now : Date.now();
-  let dt = (t - lastTime) / 1000;
-  lastTime = t;
-  if (!Number.isFinite(dt) || dt < 0) dt = 0;
-  if (dt > 0.05) dt = 0.05;
+  // 主循环保护：update/render 抛错时屏显诊断，停帧后自动重试
+  try {
+    const t = Number.isFinite(now) ? now : Date.now();
+    let dt = (t - lastTime) / 1000;
+    lastTime = t;
+    if (!Number.isFinite(dt) || dt < 0) dt = 0;
+    if (dt > 0.05) dt = 0.05;
 
-  update(dt);
-  render();
+    update(dt);
+    render();
 
-  perfClock += dt;
-  perfAcc += dt;
-  perfN += 1;
-  if (perfClock >= 3 && perfN > 0) {
-    USE_SHADOW = perfAcc / perfN < 0.03;
-    perfClock = 0;
-    perfAcc = 0;
-    perfN = 0;
+    perfClock += dt;
+    perfAcc += dt;
+    perfN += 1;
+    if (perfClock >= 3 && perfN > 0) {
+      USE_SHADOW = perfAcc / perfN < 0.03;
+      perfClock = 0;
+      perfAcc = 0;
+      perfN = 0;
+    }
+  } catch (err) {
+    lastTime = Date.now();
+    fatalErr = `${err && err.message ? err.message : String(err)}\n${err && err.stack ? err.stack : ''}`;
+    try {
+      drawFatal(fatalErr);
+    } catch (_) {}
   }
 
   requestAnimationFrame(loop);

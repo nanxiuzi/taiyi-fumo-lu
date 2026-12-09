@@ -11,6 +11,9 @@ const WX_AD_UNIT_IDS = {
 };
 
 function createViewport(logicalW, logicalH) {
+  // 画布尺寸 = 屏幕 CSS 像素 × dpr；但触摸坐标映射全部使用【屏幕 CSS 像素坐标系】。
+  // 部分真机上 windowWidth×pixelRatio ≠ 实际物理像素（系统缩放/异形屏），
+  // 若映射乘 dpr 会导致触点整体偏移、按钮点不中 —— 与 dpr 彻底解耦。
   let sys;
   try {
     sys = wx.getSystemInfoSync();
@@ -18,13 +21,20 @@ function createViewport(logicalW, logicalH) {
     sys = { windowWidth: 390, windowHeight: 844, pixelRatio: 2 };
   }
   const dpr = Math.min(sys.pixelRatio || 2, 3);
+  const sw = sys.windowWidth || 390;
+  const sh = sys.windowHeight || 844;
   const canvas = wx.createCanvas();
-  canvas.width = Math.round(sys.windowWidth * dpr);
-  canvas.height = Math.round(sys.windowHeight * dpr);
+  canvas.width = Math.round(sw * dpr);
+  canvas.height = Math.round(sh * dpr);
 
-  const scale = Math.min(canvas.width / logicalW, canvas.height / logicalH);
-  const offsetX = (canvas.width - logicalW * scale) / 2;
-  const offsetY = (canvas.height - logicalH * scale) / 2;
+  // CSS 像素下的适配因子
+  const cssScale = Math.min(sw / logicalW, sh / logicalH);
+  const cssOffX = (sw - logicalW * cssScale) / 2;
+  const cssOffY = (sh - logicalH * cssScale) / 2;
+  // 设备像素下的适配因子（画布变换用；render() 直接引用 vp.scale/offsetX/offsetY）
+  const scale = cssScale * dpr;
+  const offsetX = cssOffX * dpr;
+  const offsetY = cssOffY * dpr;
 
   return {
     canvas,
@@ -35,13 +45,24 @@ function createViewport(logicalW, logicalH) {
     offsetY,
     logicalW,
     logicalH,
+    // 触摸（wx 触摸事件坐标 = 屏幕 CSS 像素）→ 逻辑坐标
     toLogical(clientX, clientY) {
-      const px = clientX * dpr;
-      const py = clientY * dpr;
       return {
-        x: (px - offsetX) / scale,
-        y: (py - offsetY) / scale,
+        x: (clientX - cssOffX) / cssScale,
+        y: (clientY - cssOffY) / cssScale,
       };
+    },
+    // 屏幕 CSS 像素坐标 → 逻辑坐标
+    fromScreen(sx, sy) {
+      return { x: (sx - cssOffX) / cssScale, y: (sy - cssOffY) / cssScale };
+    },
+    // 逻辑坐标 → 屏幕 CSS 像素坐标
+    toScreen(lx, ly) {
+      return { x: lx * cssScale + cssOffX, y: ly * cssScale + cssOffY };
+    },
+    // 复位到「逻辑坐标层」变换（设备像素画布上乘回 dpr）：之后可直接用逻辑坐标画 HUD 与文字
+    resetTransform(ctx2d) {
+      ctx2d.setTransform(scale, 0, 0, scale, offsetX, offsetY);
     },
   };
 }
