@@ -2766,7 +2766,7 @@ function drawBuildDiag() {
   ctx.font = '10px sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillText(`代码 ${BUILD_LABEL}`, 10, H - 12);
+  ctx.fillText(`代码 ${BUILD_LABEL} 触${lastTouchDiag} 命${lastHitDiag}`, 10, H - 12);
   ctx.restore();
 
   const keys = Object.keys(sprites);
@@ -2939,18 +2939,31 @@ function requestDoubleMerit() {
   });
 }
 
-function onTouchStart(e) {
-  const touches = (e && e.touches) || [];
-  if (touches.length === 0) return;
-  const t = touches[0];
-  const p = vp.toLogical(t.clientX, t.clientY);
-  if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+// —— 屏显触摸诊断：真机无法看控制台，把最近一次触摸画在屏上 ——
+let lastTouchDiag = '无';
+let lastHitDiag = '无';
 
-  const hit = findHit(p.x, p.y);
-  if (hit) {
-    handleAction(hit.id);
-    return;
-  }
+function onTouchStart(e) {
+  try {
+    const touches = (e && e.touches) || [];
+    if (touches.length === 0) {
+      lastTouchDiag = '空touches';
+      return;
+    }
+    const t = touches[0];
+    lastTouchDiag = `${Math.round(t.clientX)},${Math.round(t.clientY)}`;
+    const p = vp.toLogical(t.clientX, t.clientY);
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) {
+      lastTouchDiag += ' 非有限值';
+      return;
+    }
+
+    const hit = findHit(p.x, p.y);
+    lastHitDiag = hit ? hit.id : `(${Math.round(p.x)},${Math.round(p.y)})`;
+    if (hit) {
+      handleAction(hit.id);
+      return;
+    }
 
   if (state === 'playing' && joystick.touchId === null) {
     joystick.touchId = t.identifier !== undefined ? t.identifier : 0;
@@ -2961,6 +2974,9 @@ function onTouchStart(e) {
     joystick.knobY = joystick.originY;
     joystick.vec = { x: 0, y: 0 };
     tone(360, 0.03, 'sine', 0.02);
+  }
+  } catch (err) {
+    lastTouchDiag = `ERR ${(err && err.message) || err}`;
   }
 }
 
@@ -3010,6 +3026,15 @@ function onTouchEnd(e) {
       return;
     }
   }
+}
+
+if (typeof wx.onError === 'function') {
+  wx.onError((msg) => {
+    fatalErr = String(msg);
+    try {
+      drawFatal(fatalErr);
+    } catch (_) {}
+  });
 }
 
 if (typeof wx.onTouchStart === 'function') wx.onTouchStart(onTouchStart);
