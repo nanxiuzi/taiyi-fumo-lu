@@ -706,7 +706,7 @@ window.addEventListener('unhandledrejection', (e) => {
   // 精灵贴图加载诊断：贴图未全部就绪时在右上角给出可见计数（真机/受限环境排查用）
   let nanFixes = 0;
   // 代码版本角标：用户一眼确认运行的是新代码（对抗陈旧缓存的终极诊断；升版时同步改此处与 index.html 的 ?v=）
-  const BUILD_TAG = 'V3';
+  const BUILD_TAG = 'V4';
   function drawSpriteDiag() {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2956,59 +2956,44 @@ window.addEventListener('unhandledrejection', (e) => {
 
     ctx.restore();
 
-    // 结界红边 + 结界外暗幕（视口坐标）
-    const gapL = camX.v;
-    const gapT = camY.v;
-    const gapR = WORLD_W - (camX.v + W);
-    const gapB = WORLD_H - (camY.v + H);
+    // 结界红边（视口坐标）：仅当世界边缘真正落入视野时描绘。
+    // 大世界下镜头已被 clamp 在世界范围内，世界外虚空永远不会进入视野，
+    // 故不再画“结界外暗幕”——旧版单屏时代的暗幕逻辑在大地图下会把全屏盖黑。
+    const edgeL = -camX.v;
+    const edgeT = -camY.v;
+    const edgeR = WORLD_W - camX.v;
+    const edgeB = WORLD_H - camY.v;
     ctx.save();
-    if (gapL > 0) {
-      ctx.fillStyle = 'rgba(6, 10, 12, 0.88)';
-      ctx.fillRect(0, 0, gapL, H);
+    ctx.strokeStyle = 'rgba(201, 74, 52, 0.6)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([14, 10]);
+    ctx.lineDashOffset = -elapsed * 34;
+    if (edgeL >= 0 && edgeL <= W) {
+      ctx.beginPath();
+      ctx.moveTo(edgeL, Math.max(0, edgeT));
+      ctx.lineTo(edgeL, Math.min(H, edgeB));
+      ctx.stroke();
     }
-    if (gapT > 0) {
-      ctx.fillStyle = 'rgba(6, 10, 12, 0.88)';
-      ctx.fillRect(0, 0, W, gapT);
+    if (edgeR >= 0 && edgeR <= W) {
+      ctx.beginPath();
+      ctx.moveTo(edgeR, Math.max(0, edgeT));
+      ctx.lineTo(edgeR, Math.min(H, edgeB));
+      ctx.stroke();
     }
-    if (gapR > 0) {
-      ctx.fillStyle = 'rgba(6, 10, 12, 0.88)';
-      ctx.fillRect(W - gapR, 0, gapR, H);
+    if (edgeT >= 0 && edgeT <= H) {
+      ctx.beginPath();
+      ctx.moveTo(Math.max(0, edgeL), edgeT);
+      ctx.lineTo(Math.min(W, edgeR), edgeT);
+      ctx.stroke();
     }
-    if (gapB > 0) {
-      ctx.fillStyle = 'rgba(6, 10, 12, 0.88)';
-      ctx.fillRect(0, H - gapB, W, gapB);
+    if (edgeB >= 0 && edgeB <= H) {
+      ctx.beginPath();
+      ctx.moveTo(Math.max(0, edgeL), edgeB);
+      ctx.lineTo(Math.min(W, edgeR), edgeB);
+      ctx.stroke();
     }
-    if (gapL > -1 && gapR > -1 && gapT > -1 && gapB > -1) {
-      ctx.strokeStyle = 'rgba(201, 74, 52, 0.6)';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([14, 10]);
-      ctx.lineDashOffset = -elapsed * 34;
-      if (gapL >= 0) {
-        ctx.beginPath();
-        ctx.moveTo(gapL, Math.max(0, gapT));
-        ctx.lineTo(gapL, Math.min(H, H - Math.max(0, gapB)));
-        ctx.stroke();
-      }
-      if (gapR >= 0) {
-        ctx.beginPath();
-        ctx.moveTo(W - gapR, Math.max(0, gapT));
-        ctx.lineTo(W - gapR, Math.min(H, H - Math.max(0, gapB)));
-        ctx.stroke();
-      }
-      if (gapT >= 0) {
-        ctx.beginPath();
-        ctx.moveTo(Math.max(0, gapL), gapT);
-        ctx.lineTo(Math.min(W, W - Math.max(0, gapR)), gapT);
-        ctx.stroke();
-      }
-      if (gapB >= 0) {
-        ctx.beginPath();
-        ctx.moveTo(Math.max(0, gapL), H - gapB);
-        ctx.lineTo(Math.min(W, W - Math.max(0, gapR)), H - gapB);
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-    }
+    ctx.setLineDash([]);
+    ctx.restore();
     drawRadar();
     drawJoystick();
     drawSpriteDiag();
