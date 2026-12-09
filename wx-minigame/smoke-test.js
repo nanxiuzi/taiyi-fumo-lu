@@ -1,0 +1,311 @@
+/**
+ * wx 版无头冒烟测试：不依赖微信开发者工具。
+ * 用 wx API 桩 + Proxy Canvas 2D 上下文加载 wx-minigame/game.js，
+ * 驱动完整流程（选关 / 修炼 / 摇签 / 受签 / 宝匣 / 复活 / 双倍 / 无尽 / 暂停 / NaN 防火墙）。
+ * 用法：node wx-minigame/smoke-test.js
+ */
+const fs = require('fs');
+const path = require('path');
+const Module = require('module');
+
+const storageMap = new Map();
+let adCalls = [];
+
+function mkTouch(x, y, id = 0) {
+  return { clientX: x, clientY: y, identifier: id };
+}
+
+function makeWxStub(canvasStub) {
+  const handlers = { touchStart: [], touchMove: [], touchEnd: [], touchCancel: [], show: [], hide: [] };
+  const wxStub = {
+    getSystemInfoSync: () => ({ windowWidth: 390, windowHeight: 844, pixelRatio: 2 }),
+    createCanvas: () => canvasStub,
+    createImage: () => {
+      const img = { width: 0, height: 0, src: '', onload: null, onerror: null };
+      setImmediate(() => { img.width = 0; if (img.onerror) img.onerror(); });
+      return img;
+    },
+    createInnerAudioContext: () => ({
+      src: '', loop: false, volume: 1, play() {}, pause() {}, stop() {}, destroy() {},
+      onPlay() {}, onError() {}, onEnded() {},
+    }),
+    createWebAudioContext: () => ({
+      currentTime: 0,
+      createOscillator: () => ({ type: '', frequency: { value: 0 }, connect() {}, start() {}, stop() {} }),
+      createGain: () => ({ gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }),
+      destination: {},
+    }),
+    vibrateShort() {},
+    getStorageSync: (k) => storageMap.get(k) || '',
+    setStorageSync: (k, v) => storageMap.set(k, v),
+    onTouchStart(fn) { handlers.touchStart.push(fn); },
+    onTouchMove(fn) { handlers.touchMove.push(fn); },
+    onTouchEnd(fn) { handlers.touchEnd.push(fn); },
+    onTouchCancel(fn) { handlers.touchCancel.push(fn); },
+    onHide(fn) { handlers.hide.push(fn); },
+    onShow(fn) { handlers.show.push(fn); },
+    createRewardedVideoAd: ({ adUnitId }) => {
+      const ad = {
+        load: () => Promise.resolve(),
+        show: () => {
+          adCalls.push(adUnitId);
+          // 模拟用户完整观看后微信回调 onClose({isEnded:true})
+          setImmediate(() => { if (ad._close) ad._close({ isEnded: true }); });
+          return Promise.resolve();
+        },
+        onClose(fn) { ad._close = fn; },
+        offClose() { ad._close = null; },
+        _close: null,
+      };
+      return ad;
+    },
+    setUserCloudStorage() {},
+    __handlers: handlers,
+    __fireTouch(kind, touch) {
+      const list = handlers[kind] || [];
+      const e = { touches: [touch], changedTouches: [touch] };
+      list.forEach((fn) => fn(e));
+    },
+    __fireShow() { handlers.show.forEach((fn) => fn()); },
+    __fireHide() { handlers.hide.forEach((fn) => fn()); },
+  };
+  return wxStub;
+}
+
+function makeCtxStub() {
+  const gradStub = { addColorStop() {} };
+  const target = {
+    canvas: { width: 780, height: 1688 },
+    measureText: (t) => ({ width: String(t).length * 14 }),
+    createRadialGradient: () => gradStub,
+    createLinearGradient: () => gradStub,
+  };
+  return new Proxy(target, {
+    get(o, prop) {
+      if (prop in o) return o[prop];
+      return function () {};
+    },
+    set(o, prop, v) { o[prop] = v; return true; },
+  });
+}
+
+function makeCanvasStub(ctx) {
+  return { width: 780, height: 1688, getContext: () => ctx };
+}
+
+function loadGame(wxStub) {
+  global.wx = wxStub;
+  const rafQueue = [];
+  global.requestAnimationFrame = (fn) => { rafQueue.push(fn); return rafQueue.length; };
+  const gamePath = path.join(__dirname, 'game.js');
+  const src = fs.readFileSync(gamePath, 'utf8');
+  const m = new Module('wx-game-under-test', module.parent);
+  m.filename = gamePath;
+  m.paths = Module._nodeModulePaths(path.dirname(gamePath));
+  m._compile(src, gamePath);
+  // 保持 rAF 桩常驻（loop 内部递归调用 requestAnimationFrame）
+  // 虚拟时钟：每次 step 按 ms 推进，模拟真实帧间隔
+  let vnow = Date.now();
+  return {
+    step(ms = 16.7) {
+      vnow += ms;
+      const fn = rafQueue.shift();
+      if (!fn) throw new Error('rAF queue empty — game did not boot');
+      fn(vnow);
+    },
+    rafQueue,
+  };
+}
+
+let passed = 0;
+let failed = 0;
+function check(name, cond, detail) {
+  if (cond) { passed += 1; console.log(`  ok  ${name}`); }
+  else { failed += 1; console.log(`  FAIL ${name}${detail ? ' — ' + detail : ''}`); }
+}
+
+async function main() {
+  console.log('\n== 1. 启动：山门界面 ==');
+  const ctx = makeCtxStub();
+  const wxStub = makeWxStub(makeCanvasStub(ctx));
+  const handle = loadGame(wxStub);
+  const P = () => globalThis.__OHMYGAME_PLAYTEST__.snapshot();
+  const D = () => globalThis.__OHMYGAME_PLAYTEST__.debug;
+
+  const stepMany = (n, ms = 16.7) => { for (let i = 0; i < n; i++) handle.step(ms); };
+  // 视口换算：逻辑 540x860 → 物理 780x1688 → 触摸 clientXY = 物理 / dpr(2)
+  const phys = (lx, ly) => ({ x: (lx * 1.4444) / 2, y: (ly * 1.4444 + 223) / 2 });
+  // UI 点击 = 先渲染刷新热点表 → 触摸 → 再渲染两帧
+  const tapL = (lx, ly) => {
+    stepMany(2);
+    const p = phys(lx, ly);
+    wxStub.__fireTouch('touchStart', mkTouch(p.x, p.y));
+    stepMany(2);
+  };
+
+  stepMany(5);
+  let s = P();
+  check('游戏启动，状态 start', s.state === 'start');
+  check('默认关卡 青岚山', s.stage === 'qinglan' && s.stageIndex === 0);
+  check('功德总池初始 0', s.meritPool === 0);
+  check('世界装饰已生成', s.world.decor > 0, `decor=${s.world.decor}`);
+  check('贴图加载失败但游戏存活（fallback 生效）', s.spritesLoaded === 0 && s.state === 'start');
+
+  console.log('\n== 2. 天机阁 / 功德修炼界面 ==');
+  tapL(270, 760); // 天机阁按钮
+  s = P();
+  check('进入天机阁', s.uiScreen === 'rank');
+  tapL(270, 730); // 返回山门
+  tapL(270, 700); // 功德修炼
+  s = P();
+  check('进入功德修炼', s.uiScreen === 'cultivate');
+  D().save.merit = 500;
+  tapL(270, 795); // 返回山门
+  s = P();
+  check('返回山门', s.uiScreen === 'home' && s.state === 'start');
+
+  console.log('\n== 3. 选关 + 开战 ==');
+  tapL(270, 390); // 乱葬义庄卡片（未解锁）
+  s = P();
+  check('点击未解锁关卡不生效（仍选中青岚山）', s.stage === 'qinglan');
+  tapL(270, 625); // 拔剑入阵
+  s = P();
+  check('进入战斗', s.state === 'playing');
+  stepMany(120);
+  s = P();
+  check('刷怪进行中', s.enemies > 0, `enemies=${s.enemies}`);
+  check('符箓自动射击', s.shots > 0 || s.enemies === 0, `shots=${s.shots}`);
+
+  console.log('\n== 4. 摇杆移动 + NaN 防火墙 ==');
+  const startX = D().player.x;
+  const startY = D().player.y;
+  // 逻辑 (200,500) → clientXY = (144.4, 472.6)
+  wxStub.__fireTouch('touchStart', mkTouch(144.4, 472.6));
+  stepMany(6);
+  wxStub.__fireTouch('touchMove', mkTouch(134.8, 462, 0));
+  stepMany(60);
+  s = P();
+  const moved = Math.hypot(D().player.x - startX, D().player.y - startY);
+  check('摇杆生效：玩家已移动', moved > 10, `moved=${moved.toFixed(0)}`);
+  check('摇杆 vec 归一化后 < 1', Math.hypot(s.joystick.vec.x, s.joystick.vec.y) <= 1.0001);
+  wxStub.__fireTouch('touchEnd', mkTouch(0, 0, 0));
+  s = P();
+  check('松手后摇杆复位', s.joystick.active === false);
+
+  D().player.x = NaN;
+  stepMany(3);
+  s = P();
+  check('NaN 防火墙：坐标自愈回世界中心', Number.isFinite(D().player.x) && Math.abs(D().player.x - 810) < 2, `x=${D().player.x}`);
+
+  console.log('\n== 5. 升级摇签 → 受签 ==');
+  D().gainExp(999);
+  s = P();
+  check('进入摇签状态', s.state === 'levelup');
+  tapL(270, 300); // 点签筒
+  s = P();
+  check('签筒摇动中（签文未出）', s.state === 'levelup' && s.pendingDiv === false);
+  await new Promise((r) => setTimeout(r, 780));
+  s = P();
+  check('摇签完成，签文出现', s.pendingDiv === true, `pendingDiv=${s.pendingDiv}`);
+  tapL(270, 723); // 受签入阵
+  s = P();
+  check('受签后回到战斗', s.state === 'playing');
+
+  console.log('\n== 6. 宝匣：拾取 → 开箱 → 收下 ==');
+  D().spawnPickup('chest', D().player.x, D().player.y);
+  stepMany(10);
+  s = P();
+  check('拾取宝匣进入宝匣界面', s.state === 'chest', `state=${s.state}`);
+  tapL(270, 648); // 收下赐福
+  s = P();
+  check('收下赐福回到战斗', s.state === 'playing');
+
+  console.log('\n== 7. 濒死 → 复活 → 再濒死 → 结算 → 双倍功德 ==');
+  D().player.invuln = 0;
+  D().damagePlayer(99999);
+  s = P();
+  check('首次濒死进入复活界面', s.state === 'revive');
+  tapL(270, 460); // 观影复活
+  await new Promise((r) => setTimeout(r, 60));
+  stepMany(2);
+  s = P();
+  check('激励视频调用并成功复活', adCalls.length === 1 && s.state === 'playing', `ads=${adCalls.length} state=${s.state}`);
+  check('复活后满血', s.hp === s.maxHp);
+  D().player.invuln = 0;
+  D().damagePlayer(99999);
+  s = P();
+  check('再次濒死直接结算（无第二次复活）', s.state === 'ended');
+  const meritBefore = s.meritPool;
+  const earned = s.score;
+  tapL(270, 498); // 双倍功德
+  await new Promise((r) => setTimeout(r, 60));
+  stepMany(2);
+  s = P();
+  check('双倍功德入账', s.meritPool === meritBefore + earned, `pool=${s.meritPool} before=${meritBefore} earned=${earned}`);
+  check('双倍按钮已核销', s.doubleClaimed === true);
+
+  console.log('\n== 8. 无尽试炼 ==');
+  tapL(270, 731); // 返回山门（双倍已领 → 无双倍按钮布局）
+  s = P();
+  check('返回山门', s.state === 'start' && s.uiScreen === 'home');
+  if (!D().save.clearedStages.includes('qinglan')) D().save.clearedStages.push('qinglan');
+  if (!D().save.clearedStages.includes('yizhuang')) D().save.clearedStages.push('yizhuang'); // 无尽关前置是乱葬义庄
+  D().save.selectedStage = 'endless';
+  D().resetRun();
+  s = P();
+  check('无尽试炼开局', s.stage === 'endless' && s.state === 'playing' && s.endlessWave === 1);
+  stepMany(60);
+  s = P();
+  check('无尽妖潮进行中', s.enemies > 0);
+
+  console.log('\n== 9. Boss 击杀（无尽）→ 不触发通关结算 ==');
+  if (!D().enemies.some((e) => e.kind === 'boss')) {
+    D().enemies.push({ kind: 'boss', spriteKey: 'boss', x: D().player.x + 120, y: D().player.y, r: 38, hp: 10, maxHp: 2600, speed: 10, hit: 0, animOffset: 0, elite: false, skillTimer: 99, chargeTimer: 0 });
+  }
+  stepMany(90);
+  s = P();
+  check('无尽模式击杀 Boss 不进入 ended', s.state !== 'ended', `state=${s.state}`);
+
+  console.log('\n== 10. 暂停 / 后台 / 恢复 ==');
+  tapL(507, 29); // 停
+  s = P();
+  check('暂停生效', s.state === 'paused');
+  wxStub.__fireHide();
+  check('后台保持暂停状态', P().state === 'paused');
+  wxStub.__fireShow();
+  tapL(270, 400); // 继续伏魔
+  s = P();
+  check('恢复战斗', s.state === 'playing');
+
+  console.log('\n== 11. 存档持久化 ==');
+  const raw = storageMap.get('taiyi_wx_save_v2');
+  check('存档已写入 wx storage 桩', Boolean(raw));
+  const parsed = JSON.parse(raw);
+  check('存档含功德池与最佳分数', parsed.merit >= 0 && typeof parsed.bestScore === 'number');
+  check('存档含天赋表', typeof parsed.talents === 'object');
+
+  console.log('\n== 12. 主循环稳定性（长跑 8 秒）==');
+  let crashed = false;
+  try {
+    for (let i = 0; i < 480; i++) {
+      handle.step(16.7);
+      if (i % 97 === 0) {
+        wxStub.__fireTouch('touchStart', mkTouch(120, 420));
+        wxStub.__fireTouch('touchMove', mkTouch(140, 380, 0));
+        wxStub.__fireTouch('touchEnd', mkTouch(0, 0, 0));
+      }
+    }
+  } catch (err) {
+    crashed = true;
+    console.log('    crash:', err.message);
+  }
+  s = P();
+  check('长跑无崩溃', !crashed);
+  check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
+  check('快照齐全', s.build === 'WX-V5' && s.world.w === 1620 && s.world.h === 2160);
+
+  console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
+  process.exit(failed > 0 ? 1 : 0);
+}
+
+main().catch((e) => { console.error('FATAL', e); process.exit(1); });
