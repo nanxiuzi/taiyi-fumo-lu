@@ -2456,16 +2456,17 @@ window.addEventListener('unhandledrejection', (e) => {
 
   function render() {
     ctx.save();
-    if (shake > 0) {
-      ctx.translate(rand(-shake, shake), rand(-shake, shake));
-    }
 
     // 大世界镜头：按镜头平移绘制战场（背景/地形/飘字全在同一世界坐标系）
+    // 受击震动只作用于战场层，不牵连 HUD/弹窗
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, W, H);
     ctx.clip();
     ctx.translate(-camX.v, -camY.v);
+    if (shake > 0) {
+      ctx.translate(rand(-shake, shake), rand(-shake, shake));
+    }
     drawBackground();
     drawWarnings();
     drawDrops();

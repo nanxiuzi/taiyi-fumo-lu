@@ -1970,14 +1970,14 @@ function render() {
   ctx.fillRect(0, 0, vp.canvas.width, vp.canvas.height);
   ctx.setTransform(vp.scale, 0, 0, vp.scale, vp.offsetX, vp.offsetY);
   ctx.save();
-  if (shake > 0) ctx.translate(rand(-shake, shake), rand(-shake, shake));
 
-  // 世界层（镜头裁剪）
+  // 世界层（镜头裁剪；受击震动只作用于战场，不牵连 HUD/弹窗）
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, W, H);
   ctx.clip();
   ctx.translate(-camX.v, -camY.v);
+  if (shake > 0) ctx.translate(rand(-shake, shake), rand(-shake, shake));
   drawBackground();
   if (state !== 'start') {
     drawWarnings();
