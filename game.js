@@ -341,7 +341,22 @@ window.addEventListener('unhandledrejection', (e) => {
   }
 
   // 精灵贴图加载诊断：贴图未全部就绪时在右上角给出可见计数（真机/受限环境排查用）
+  let nanFixes = 0;
   function drawSpriteDiag() {
+    if (nanFixes > 0) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = 'rgba(6, 14, 18, 0.85)';
+      ctx.fillRect(W - 232, 40, 224, 26);
+      ctx.strokeStyle = '#ebc878';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(W - 232, 40, 224, 26);
+      ctx.fillStyle = '#ebc878';
+      ctx.font = '13px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('坐标异常已自愈 ' + nanFixes + ' 次（曾致世界层隐身）', W - 222, 58);
+      ctx.restore();
+    }
     const keys = Object.keys(sprites);
     let ready = 0;
     for (const key of keys) {
@@ -1499,6 +1514,14 @@ window.addEventListener('unhandledrejection', (e) => {
         hasMoved = true;
       }
     }
+
+    // NaN 防火墙第二道：一旦坐标被污染（理论已不可能），自愈复位并计数上报
+    if (!Number.isFinite(player.x)) { player.x = WORLD_W / 2; nanFixes += 1; }
+    if (!Number.isFinite(player.y)) { player.y = WORLD_H / 2; nanFixes += 1; }
+    if (!Number.isFinite(camX.v)) { camX.v = clamp(player.x - W / 2, 0, WORLD_W - W); nanFixes += 1; }
+    if (!Number.isFinite(camY.v)) { camY.v = clamp(player.y - H / 2, 0, WORLD_H - H); nanFixes += 1; }
+    if (!Number.isFinite(pointer.x)) { pointer.x = player.x; nanFixes += 1; }
+    if (!Number.isFinite(pointer.y)) { pointer.y = player.y; nanFixes += 1; }
 
     if (player.moving) {
       player.walkAnim += dt * 8.5;
@@ -2676,6 +2699,8 @@ window.addEventListener('unhandledrejection', (e) => {
     // 屏幕坐标 → 逻辑屏幕坐标；鼠标点击跟随再用镜头偏移转世界坐标
     const sx = ((clientX - rect.left) / rect.width) * W;
     const sy = ((clientY - rect.top) / rect.height) * H;
+    // NaN 防火墙第一道：合成/异常事件可能缺 clientX/Y，非有限坐标直接丢弃，绝不允许污染世界层
+    if (!Number.isFinite(sx) || !Number.isFinite(sy)) return;
     // 触摸按下：在按点处召唤悬浮摇杆（游戏进行中才接管）
     if (e.pointerType === 'touch' && joystick.touchId === null && state === 'playing') {
       joystick.touchId = e.pointerId;
