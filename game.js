@@ -325,7 +325,8 @@ window.addEventListener('unhandledrejection', (e) => {
   const sprites = {};
   Object.entries(SPRITE_META).forEach(([key, meta]) => {
     const img = new Image();
-    img.src = meta.url;
+    // 单文件版：内嵌 base64 data URI 优先，彻底规避贴图请求失败（真机/受限 webview）
+    img.src = (window.__TAIYI_SPRITE_DATA__ && window.__TAIYI_SPRITE_DATA__[key]) || meta.url;
     sprites[key] = { img, frames: meta.frames };
   });
 
@@ -3024,4 +3025,5 @@ window.addEventListener('unhandledrejection', (e) => {
   requestAnimationFrame(loop);
   // 初始化全部完成：标记启动成功（诊断面板不会出现）
   if (window.__taiyiBoot) window.__taiyiBoot.ok = true;
+  if (window.__taiyiMainLoaded !== undefined) window.__taiyiMainLoaded = true;
 })();

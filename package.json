@@ -4,8 +4,11 @@
   "private": true,
   "description": "太乙伏魔录 · 竖屏国风道士割草小游戏（Web / 微信小游戏规范项目）",
   "scripts": {
+    "predev": "node scripts/build-inline.js",
     "dev": "node scripts/dev-server.js",
+    "prebuild": "node scripts/build-inline.js",
     "build": "node scripts/build.js",
+    "build:inline": "node scripts/build-inline.js",
     "build:wx": "node scripts/build-wx.js",
     "check": "node --check game.js && node --check platform.js && node --check wx-minigame/wx-adapter.js && node --check wx-minigame/game.js"
   },

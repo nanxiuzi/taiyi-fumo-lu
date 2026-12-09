@@ -22,6 +22,18 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
+  // 主页统一返回单文件内联版：一个请求即完整游戏，规避 game.js/贴图被缓存或拦截
+  if (urlPath === '/' || urlPath === '/index.html') {
+    const singlePath = path.join(ROOT, 'single.html');
+    if (fs.existsSync(singlePath)) {
+      res.writeHead(200, {
+        'Content-Type': MIME['.html'],
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+      });
+      fs.createReadStream(singlePath).pipe(res);
+      return;
+    }
+  }
   let relPath = decodeURIComponent(urlPath === '/' ? '/index.html' : urlPath);
   let filePath = path.resolve(ROOT, '.' + relPath);
 

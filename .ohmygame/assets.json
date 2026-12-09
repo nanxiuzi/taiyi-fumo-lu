@@ -40,6 +40,12 @@
     "914bba86-ad3f-4edb-a41e-05123fcf9570": {
       "name": "bgm_night.mp3",
       "path": "assets/audio/bgm_night.mp3"
+    },
+    "80680090-7e1a-45b5-beb2-3d85f42543dd": {
+      "name": "image-2.png",
+      "path": ".ohmygame/local/references/image-2.png",
+      "origin": "uploaded",
+      "purpose": "reference"
     }
   }
 }
