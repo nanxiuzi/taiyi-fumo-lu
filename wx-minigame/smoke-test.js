@@ -18,7 +18,11 @@ function mkTouch(x, y, id = 0) {
 function makeWxStub(canvasStub) {
   const handlers = { touchStart: [], touchMove: [], touchEnd: [], touchCancel: [], show: [], hide: [] };
   const wxStub = {
-    getSystemInfoSync: () => ({ windowWidth: 390, windowHeight: 621, pixelRatio: 2 }), // 621/0.7222≈860：等比换算后逻辑高恰为基准 860
+    // 621/0.7222≈860：等比换算后逻辑高恰为基准 860
+    // WX-V17.2：补上状态栏与胶囊（真机 iPhone 典型值），否则 HUD_TOP 走回退值、
+    // 断言坐标与真机不一致。逻辑高仍保持 860（胶囊下沿 56/0.7222≈77.5 < 860）。
+    getSystemInfoSync: () => ({ windowWidth: 390, windowHeight: 621, pixelRatio: 2, statusBarHeight: 47 }),
+    getMenuButtonBoundingClientRect: () => ({ width: 87, height: 32, top: 24, right: 383, bottom: 56, left: 296 }),
     createCanvas: () => canvasStub,
     createImage: () => {
       const img = { width: 0, height: 0, src: '', onload: null, onerror: null };
@@ -339,7 +343,7 @@ async function main() {
   check('无尽模式击杀 Boss 不进入 ended', s.state !== 'ended', `state=${s.state}`);
 
   console.log('\n== 10. 暂停 / 后台 / 恢复 ==');
-  tapL(507, 29); // 停
+  tapL(384, 101); // 停（WX-V17.2：HUD 下移避让安全区，按钮移入行 A 并缩至 28px）
   s = P();
   check('暂停生效', s.state === 'paused');
   wxStub.__fireHide();
@@ -374,7 +378,28 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V17.1' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V17.2' && s.world.w === 1620 && s.world.h === 2160);
+
+  console.log('\n== 13. WX-V17.2 顶部安全区与底部技能栏 ==');
+  // 顶部：HUD 必须让开状态栏与胶囊，否则真机上看不到「功德/气血」
+  check('HUD 避开状态栏与胶囊', s.hudTop >= 78, `hudTop=${s.hudTop}（胶囊逻辑下沿 77.5）`);
+  check('HUD 右侧避开胶囊', s.hudRight <= 406, `hudRight=${s.hudRight}（胶囊逻辑左缘 409.8）`);
+  check('暂停钮热点在 HUD 内可点', s.hudTop > 0 && s.hudRight > 0);
+  // 底部：技能栏与增益栏位于屏幕下方
+  check('底部栏存在', s.bottomBar && s.bottomBar.skills >= 1, `skills=${s.bottomBar && s.bottomBar.skills}`);
+  check('底部栏在屏幕下半部', s.bottomBar.y > 860 / 2, `y=${s.bottomBar.y}`);
+  check('开局只有基础符箓一格', s.bottomBar.skills === 1, `skills=${s.bottomBar.skills}`);
+  // 受牌后应出现对应法门格 + 等级角标
+  D().player.lightning = 2;
+  D().player.blade = 4;
+  D().player.evoSword = true;
+  s = P();
+  check('受牌后技能栏新增法门', s.bottomBar.skills >= 4, `skills=${s.bottomBar.skills}`);
+  check('超武计入技能栏', s.bottomBar.evo >= 1, `evo=${s.bottomBar.evo}`);
+  // 增益栏：无敌期间必须出现
+  D().player.invuln = 1.0;
+  s = P();
+  check('增益栏显示无敌倒计时', s.bottomBar.buffs >= 1, `buffs=${s.bottomBar.buffs}`);
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);

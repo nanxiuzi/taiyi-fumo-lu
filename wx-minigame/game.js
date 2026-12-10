@@ -35,6 +35,15 @@ const ctx = vp.ctx;
 // 代码版本角标：真机上一眼确认运行代码版本（wx 端独立计数）
 const BUILD_TAG = 'WX-V8';
 
+// WX-V17.2 顶部安全区：
+// 根因：HUD 原本从 y=0 起画，真机顶部状态栏（时间/电量）与右上角微信胶囊（···/⊗）
+// 直接盖住「功德」与气血条，玩家看不到最上面一行。
+// 现把整个顶栏下移到 max(状态栏下沿 + 6, 胶囊下沿 + 6)，高度自适应。
+// （定义必须早于任何使用处：drawRadar 在 drawHud 之前调用）
+const HUD_TOP = Math.max(vp.safeTop + 6, (vp.capsule ? vp.capsule.bottom : 0) + 6);
+// 胶囊左缘：顶栏右侧内容（音效/暂停）必须收在这个 x 以内，否则被胶囊压住
+const HUD_RIGHT = vp.capsule ? Math.min(W - 18, vp.capsule.left - 8) : W - 18;
+
 // =========================================================
 // 1. 存档与局外功德成长（微信本地存储，结构与 web 版一致便于日后互通）
 // =========================================================
@@ -372,7 +381,7 @@ let tubeShakeT = 0;
 let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
 let lvGraceUntil = 0; // WX-V17.1：受牌后至此前不弹下一次翻牌
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V17.1';
+const BUILD_LABEL = 'WX-V17.2';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -1880,7 +1889,8 @@ function drawRadar() {
   const RW = 124;
   const RH = 166;
   const RX = W - RW - 14;
-  const RY = 106;
+  // WX-V17.2：雷达下移到 HUD 下方（避开安全区/胶囊与加高后的顶栏）
+  const RY = HUD_TOP + 100;
   const sx = RW / WORLD_W;
   const sy = RH / WORLD_H;
   ctx.save();
@@ -2205,6 +2215,123 @@ function drawJoystick() {
 
 
 // =========================================================
+// 7.4 底部技能栏 / 增益栏（WX-V17.2）
+// 布局：屏幕底部一条窄栏（不遮顶部），上层为增益（带倒计时环），下层为已修法门。
+// 宽度不够时横向压缩间距而不缩小字号，保证真机（540 逻辑宽）可读。
+// =========================================================
+const SKILL_SLOT = 40; // 单个法门格边长
+const SKILL_GAP = 6;
+
+function drawBottomBars() {
+  const vH = vpH();
+  const skills = skillBarData();
+  const buffs = buffBarData();
+  if (!skills.length && !buffs.length) return;
+
+  const baseY = vH - 8;
+  ctx.save();
+  // 底部底板：不透明深色圆角面板，保证文字/图标在亮场景（雪地/火场）上也可读。
+  // 原先只用渐层，真机高亮场景下技能字会发锤。
+  const panelH = (skills.length ? SKILL_SLOT + 24 : 0) + (buffs.length ? 38 : 0) + 8;
+  const panelY = baseY - panelH;
+  ctx.fillStyle = 'rgba(8, 17, 21, 0.9)';
+  ctx.beginPath();
+  const pr = 16;
+  ctx.moveTo(0, baseY);
+  ctx.lineTo(0, panelY + pr);
+  ctx.arcTo(0, panelY, pr, panelY, pr);
+  ctx.lineTo(W - pr, panelY);
+  ctx.arcTo(W, panelY, W, panelY + pr, pr);
+  ctx.lineTo(W, baseY);
+  ctx.closePath();
+  ctx.fill();
+  // 顶部细金线，与顶栏形成「上下收边」的整体感
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.28)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, panelY + 0.5);
+  ctx.lineTo(W, panelY + 0.5);
+  ctx.stroke();
+
+  // ---- 法门行（最底一行为主）----
+  if (skills.length) {
+    const shown = skills.slice(0, 9);
+    const total = shown.length * SKILL_SLOT + (shown.length - 1) * SKILL_GAP;
+    let sx = (W - total) / 2;
+    const rowY = baseY - SKILL_SLOT - 12;
+    shown.forEach((c) => {
+      ctx.fillStyle = c.evo ? 'rgba(201, 74, 52, 0.9)' : 'rgba(13, 26, 32, 0.92)';
+      rr(sx, rowY, SKILL_SLOT, SKILL_SLOT, 9);
+      ctx.fill();
+      ctx.strokeStyle = c.evo ? '#ffd479' : 'rgba(235, 200, 120, 0.5)';
+      ctx.lineWidth = c.evo ? 2 : 1.2;
+      ctx.stroke();
+      if (c.evo) {
+        // 超武：外发光 + 金色角标
+        setShadow('rgba(255, 201, 84, 0.85)', 8);
+        rr(sx, rowY, SKILL_SLOT, SKILL_SLOT, 9);
+        ctx.stroke();
+        setShadow('rgba(0,0,0,0)', 0);
+      }
+      ctx.fillStyle = c.evo ? '#fff2cf' : '#f3ead6';
+      ctx.font = 'bold 19px serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(c.g, sx + SKILL_SLOT / 2, rowY + SKILL_SLOT / 2 + 1);
+      // 等级角标（右下）；超武不标等级
+      if (!c.evo && c.lv > 1) {
+        ctx.fillStyle = 'rgba(6, 14, 18, 0.92)';
+        rr(sx + SKILL_SLOT - 15, rowY + SKILL_SLOT - 15, 15, 15, 4);
+        ctx.fill();
+        ctx.fillStyle = '#ffd479';
+        ctx.font = 'bold 11px serif';
+        ctx.fillText(`${c.lv}`, sx + SKILL_SLOT - 7.5, rowY + SKILL_SLOT - 7);
+      }
+      sx += SKILL_SLOT + SKILL_GAP;
+    });
+  }
+
+  // ---- 增益行（法门行上方）----
+  if (buffs.length) {
+    const bSize = 26;
+    const bGap = 8;
+    const total = buffs.length * bSize + (buffs.length - 1) * bGap;
+    let bx = (W - total) / 2;
+    const by = baseY - SKILL_SLOT - 12 - bSize - 10;
+    buffs.forEach((b) => {
+      const cx = bx + bSize / 2;
+      const cy = by + bSize / 2;
+      ctx.fillStyle = 'rgba(8, 18, 22, 0.92)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, bSize / 2, 0, Math.PI * 2);
+      ctx.fill();
+      // 倒计时环
+      if (b.t > 0 && b.max > 0) {
+        const pct = clamp(b.t / b.max, 0, 1);
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, bSize / 2 - 1.2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(cx, cy, bSize / 2 - 1.2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = b.color;
+      ctx.font = 'bold 13px serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(b.g, cx, cy + 1);
+      bx += bSize + bGap;
+    });
+  }
+  ctx.restore();
+}
+
+// =========================================================
 // 7.5 主渲染管线 + 结界红边 + 激励视频包装
 // =========================================================
 function drawEdgeBorder() {
@@ -2387,6 +2514,9 @@ function render() {
     drawRadar();
     drawHud();
     drawHintAndBanner();
+    // WX-V17.2：摇杆在底部栏之前画（摇杆是上半屏的悬浮控件，
+    // 但若摇杆位于底部会被栏遮住 → 改为栏先画、摇杆后画，摇杆始终在最上层）
+    drawBottomBars();
     drawJoystick();
   }
 
@@ -2479,7 +2609,9 @@ function uiBtn(id, x, y, w, h, label, style) {
   hotspots.push({ id, x, y: y + uiShiftY, w, h, disabled: Boolean(st.disabled) });
 }
 
-function iconBtn(id, x, y, s, label, active) {
+function iconBtn(id, x, y, s, label, active, hitDy) {
+  // hitDy：调用方在 ctx.translate 内绘制时，把平移量补进热点坐标（WebX 真机点不准的常见坑）
+  const hy = y + (Number(hitDy) || 0);
   ctx.save();
   ctx.fillStyle = active ? 'rgba(27, 46, 52, 0.85)' : 'rgba(13, 26, 32, 0.6)';
   rr(x, y, s, s, 9);
@@ -2493,7 +2625,7 @@ function iconBtn(id, x, y, s, label, active) {
   ctx.textBaseline = 'middle';
   ctx.fillText(label, x + s / 2, y + s / 2 + 1);
   ctx.restore();
-  hotspots.push({ id, x, y: y + uiShiftY, w: s, h: s, disabled: false });
+  hotspots.push({ id, x, y: hy + uiShiftY, w: s, h: s, disabled: false });
 }
 
 function drawOverlay(alpha) {
@@ -2630,6 +2762,44 @@ function waveText() {
 }
 
 // =========================================================
+// 8.6 底部技能栏 / 增益栏（WX-V17.2）
+// 需求：技能与增益放在屏幕下方，才能看清当前状态。
+// 上方 HUD 已有气血/灵石/时间，顶部空间又受状态栏与胶囊挤压；
+// 放底部后：拇指区不遮排、开拓后法门一眼可见、增益剩余时间可倒计。
+// =========================================================
+function skillBarData() {
+  // 每项：{ g 字，name 名，lv 等级，evo 是否进化}
+  // 基础符箓恒存在（受牌等级 1 就有），先占首位，否则开局技能栏是空的
+  const list = [{ g: '符', name: '符箓', lv: 1, evo: false }];
+  if (player.count > 1) {
+    list.push({ g: '雷', name: '五雷散', lv: Math.max(1, Math.round((player.count - 1) / 2)), evo: false });
+  }
+  if (player.sanqing > 0) list.push({ g: '砂', name: '三清符', lv: player.sanqing, evo: false });
+  if (player.blade > 0) list.push({ g: '剑', name: '剑气回环', lv: Math.ceil(player.blade / 2), evo: false });
+  if (player.lightning > 0) list.push({ g: '电', name: '掌心雷', lv: player.lightning, evo: false });
+  if (player.fireRain > 0) list.push({ g: '火', name: '火符雨', lv: player.fireRain, evo: false });
+  if (player.bagua > 0) list.push({ g: '卦', name: '八卦阵', lv: player.bagua, evo: false });
+  if (player.paper > 0) list.push({ g: '纸', name: '纸人护法', lv: player.paper, evo: false });
+  // 进化超武置顶高亮（玩家最想确认的就是「我的超武出来了没」）
+  if (player.evoThunder) list.unshift({ g: '霄', name: '五雷正法', lv: 1, evo: true });
+  if (player.evoSword) list.unshift({ g: '诛', name: '诛仙剑阵', lv: 1, evo: true });
+  if (player.evoFire) list.unshift({ g: '焚', name: '焚天业火', lv: 1, evo: true });
+  return list;
+}
+
+function buffBarData() {
+  // 只列「真实存在且有剩余时间」的增益，避免堆一排静态图标
+  const out = [];
+  if (player.invuln > 0) out.push({ g: '护', name: '无敌', t: player.invuln, max: 1.4, color: '#8ef5b5' });
+  if (lvGraceUntil > uiClock) {
+    out.push({ g: '灵', name: '灵石缓冲', t: lvGraceUntil - uiClock, max: 1.1, color: '#ffd479' });
+  }
+  if (tubeShakeT > 0) out.push({ g: '签', name: '摇签中', t: tubeShakeT, max: 0.68, color: '#ffe48f' });
+  if (spawnAccel > 1.02) out.push({ g: '凶', name: '妖潮加剧', t: 0, max: 1, color: '#ff6b52' });
+  return out;
+}
+
+// =========================================================
 // 9. 顶部 HUD（立即模式绘制 + 暂停/音效热点）
 // =========================================================
 let hpDisplay = 1;
@@ -2637,122 +2807,111 @@ let lastHpFrameT = 0;
 
 function drawHud() {
   ctx.save();
+  // 顶栏底色：从屏幕顶部至顶栏底部整块遮住（含状态栏区域，避免亮场景下白字看不清）
+  const barH = 92;
   ctx.fillStyle = 'rgba(6, 14, 18, 0.72)';
-  ctx.fillRect(0, 0, W, 84);
+  ctx.fillRect(0, 0, W, HUD_TOP + barH);
 
+  // 所有 HUD 内容整体下移 HUD_TOP
+  ctx.translate(0, HUD_TOP);
+
+  // ---- 行 A（y 3~31）：功德 / 计时 / 音效·暂停 ----
+  // 按钮放第一行且缩到 28px；若与气血条同行（旧布局 y8~42 vs 26~39）二者水平区间
+  // 会在 252~402 重叠，真机上血条被按钮打断成几段。
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ebc878';
-  ctx.font = 'bold 20px serif';
+  ctx.font = 'bold 19px serif';
   ctx.textAlign = 'left';
-  ctx.fillText(`功德 ${pad4(score)}`, 18, 26);
-
-  ctx.fillStyle = '#f3ead6';
-  ctx.font = '15px serif';
-  ctx.fillText(`炼气 ${level} 重`, 18, 50);
+  ctx.fillText(`功德 ${pad4(score)}`, 18, 22);
 
   ctx.fillStyle = '#b8c4c0';
-  ctx.font = '14px serif';
+  ctx.font = '13px serif';
   ctx.textAlign = 'center';
-  ctx.fillText(formatTime(elapsed), 200, 26);
+  ctx.fillText(formatTime(elapsed), 200, 22);
 
-  // 气血条（粗血槽 + 四分刻度 + 缓动显示，右缘至 W-18 与音效/暂停按钮留距）
+  iconBtn('sound', HUD_RIGHT - 64, 3, 28, muted ? '静' : '音', muted, HUD_TOP);
+  iconBtn('pause', HUD_RIGHT - 32, 3, 28, '停', false, HUD_TOP);
+
+  // ---- 行 B（y 34~47）：气血条（按钮行下方，水平区间不再冲突）----
   const hpPct = clamp(player.hp / player.maxHp, 0, 1);
   const hpDt = Math.min(0.05, Math.max(0, (Date.now() - lastHpFrameT) / 1000));
   lastHpFrameT = Date.now();
   if (hpPct > hpDisplay) hpDisplay = hpPct;
   else hpDisplay += (hpPct - hpDisplay) * Math.min(1, hpDt * 8);
-  const hpX = 252;
-  const hpW = W - 18 - hpX;
+  // 左缘留出「炼气 N 重」（x 18~110），血条从 168 起，宽度随之变大
+  const hpX = 168;
+  const hpW = HUD_RIGHT - hpX;
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(8, 16, 20, 0.92)';
-  rr(hpX, 30, hpW, 13, 6);
+  rr(hpX, 34, hpW, 13, 6);
   ctx.fill();
   ctx.strokeStyle = 'rgba(235, 200, 120, 0.4)';
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.fillStyle = hpDisplay > 0.6 ? '#8ef5b5' : hpDisplay > 0.3 ? '#ffd479' : '#ff6b52';
-  rr(hpX + 1.5, 31.5, Math.max(0, (hpW - 3) * hpDisplay), 10, 4.5);
+  rr(hpX + 1.5, 35.5, Math.max(0, (hpW - 3) * hpDisplay), 10, 4.5);
   ctx.fill();
   ctx.strokeStyle = 'rgba(4, 9, 12, 0.55)';
   for (const tq of [0.25, 0.5, 0.75]) {
     const tx = hpX + hpW * tq;
     ctx.beginPath();
-    ctx.moveTo(tx, 31);
-    ctx.lineTo(tx, 42);
+    ctx.moveTo(tx, 35);
+    ctx.lineTo(tx, 46);
     ctx.stroke();
   }
+
+  // 炼气等级（左侧，与血条同行）
+  ctx.fillStyle = '#f3ead6';
+  ctx.font = '14px serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(`炼气 ${level} 重`, 18, 45);
+
+  // ---- 行 C（y 60）：气血数值 ----
   ctx.fillStyle = '#e6f2e9';
   ctx.font = '12px serif';
-  ctx.fillText(`气血 ${Math.max(0, Math.ceil(player.hp))}/${Math.ceil(player.maxHp)}${player.crit > 0.09 ? ` · 暴击 ${Math.round(player.crit * 100)}%` : ''}`, hpX, 58);
+  ctx.fillText(`气血 ${Math.max(0, Math.ceil(player.hp))}/${Math.ceil(player.maxHp)}${player.crit > 0.09 ? ` · 暴击 ${Math.round(player.crit * 100)}%` : ''}`, hpX, 60);
 
-  // 经验条（WX-V17.1：加高 + 文字提示，原 5px 纯色条无文字，
-  // 玩家根本不知道攒经验能翻牌，也不知道离下次翻牌还差多少）
-  // 行高重排：血条 30~43 / 气血文字 58 / 灵石条 62~68 / 波次 82
+  // ---- 行 D（y 64~71）：灵石条 + 计数（翻牌条件常驼可见）----
   const expPct = clamp(exp / expNeed, 0, 1);
   const expTxtW = 152;
   const expBarW = Math.max(56, hpW - expTxtW);
   ctx.fillStyle = 'rgba(10, 20, 24, 0.9)';
-  rr(hpX, 62, expBarW, 7, 3.5);
+  rr(hpX, 64, expBarW, 7, 3.5);
   ctx.fill();
   ctx.fillStyle = expPct >= 0.85 ? '#ffe48f' : '#6bc0a0';
   if (expPct > 0.01) {
-    rr(hpX + 1, 63, Math.max(2, (expBarW - 2) * expPct), 5, 2.5);
+    rr(hpX + 1, 65, Math.max(2, (expBarW - 2) * expPct), 5, 2.5);
     ctx.fill();
   }
-  // 灵石计数 + 距离下次翻牌所需：直接把「翻牌条件」写在常驻 HUD 上
   ctx.fillStyle = expPct >= 0.85 ? '#ffe48f' : 'rgba(159, 216, 192, 0.92)';
   ctx.font = '11px serif';
   ctx.textAlign = 'right';
   const needLeft = Math.max(0, expNeed - exp);
-  ctx.fillText(needLeft <= 0 ? '灵石已满 · 可翻牌' : `灵石 ${exp}/${expNeed}`, W - 18, 69);
-  ctx.textAlign = 'left';
+  ctx.fillText(needLeft <= 0 ? '灵石已满 · 可翻牌' : `灵石 ${exp}/${expNeed}`, HUD_RIGHT, 71);
 
-  // 波次说明（血条行下方，原 66 与血量文字重叠）
+  // ---- 行 E（y 84）：波次 ----
   ctx.fillStyle = '#b8c4c0';
   ctx.font = '12px serif';
   ctx.textAlign = 'left';
-  ctx.fillText(waveText(), hpX, 86);
-
-  // 音效 / 暂停按钮
-  iconBtn('sound', W - 100, 10, 38, muted ? '静' : '音', muted);
-  iconBtn('pause', W - 52, 10, 38, '停');
-
-  // 技能徽记
-  const chips = skillChipsData();
-  chips.forEach((c, i) => {
-    const cxp = 18 + i * 32;
-    const cyp = 74;
-    ctx.save();
-    ctx.fillStyle = c.evo ? 'rgba(201, 74, 52, 0.85)' : 'rgba(13, 26, 32, 0.85)';
-    rr(cxp, cyp, 26, 26, 7);
-    ctx.fill();
-    ctx.strokeStyle = c.evo ? '#ffd479' : 'rgba(235, 200, 120, 0.55)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.fillStyle = c.evo ? '#ffe9b0' : '#f3ead6';
-    ctx.font = 'bold 14px serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(c.g, cxp + 13, cyp + 14);
-    ctx.restore();
-  });
+  ctx.fillText(waveText(), hpX, 84);
 
   // Boss 血条（顶栏正下方通栏，左侧名字右侧百分比）
   const boss = enemies.find((e) => e.kind === 'boss');
   if (boss) {
     const pct = clamp(Math.ceil((boss.hp / boss.maxHp) * 100), 0, 100);
     ctx.fillStyle = 'rgba(10, 8, 8, 0.8)';
-    ctx.fillRect(18, 106, W - 36, 15);
+    ctx.fillRect(18, 92, W - 36, 15);
     ctx.fillStyle = '#c94a34';
-    ctx.fillRect(18, 106, (W - 36) * (pct / 100), 15);
+    ctx.fillRect(18, 92, (W - 36) * (pct / 100), 15);
     ctx.strokeStyle = 'rgba(235, 200, 120, 0.6)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(18, 106, 300, 15);
+    ctx.strokeRect(18, 92, W - 36, 15);
     ctx.fillStyle = '#ffd8a8';
     ctx.font = 'bold 12px serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${activeStage.bossName} ${pct}%`, 26, 114);
+    ctx.fillText(`${activeStage.bossName} ${pct}%`, 26, 100);
+    ctx.textBaseline = 'alphabetic';
   }
   ctx.restore();
 }
@@ -2777,7 +2936,8 @@ function drawHintAndBanner() {
     ctx.font = '14px serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#cfe6d8';
-    ctx.fillText('拖动摇杆走位 · 符箓自动索敌', W / 2, vpH() - 96);
+    // WX-V17.2：底部新增技能/增益栏，提示行上移避开（原 vpH()-96 会与增益行重叠）
+    ctx.fillText('拖动摇杆走位 · 符箓自动索敌', W / 2, vpH() - 152);
     ctx.restore();
   }
 }
@@ -4265,6 +4425,21 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     hitDiag: lastHitDiag, // 调试：最近一次命中的热点 id（或落点坐标）
     touchDiag: lastTouchDiag,
     shake: Math.round(shake * 10) / 10,
+    // WX-V17.2：顶部安全区与底部技能栏（真机适配回归点）
+    hudTop: Math.round(HUD_TOP * 10) / 10,
+    hudRight: Math.round(HUD_RIGHT * 10) / 10,
+    safeTop: Math.round(vp.safeTop * 10) / 10,
+    capsuleBottom: vp.capsule ? Math.round(vp.capsule.bottom * 10) / 10 : null,
+    bottomBar: (() => {
+      const sk = skillBarData();
+      const bf = buffBarData();
+      return {
+        skills: sk.length,
+        evo: sk.filter((c) => c.evo).length,
+        buffs: bf.length,
+        y: Math.round(vpH() - 8 - SKILL_SLOT - 12),
+      };
+    })(),
   }),
   debug: {
     resetRun,

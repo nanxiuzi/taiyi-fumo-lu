@@ -18,7 +18,10 @@
   let created = false;
   const storage = {};
   window.wx = {
-    getSystemInfoSync: () => ({ windowWidth: 390, windowHeight: 844, pixelRatio: 2 }),
+    // WX-V17.2：补上状态栏与右上角胶囊，与真机 iPhone 一致，用于验证 HUD 避让
+    getSystemInfoSync: () => ({ windowWidth: 390, windowHeight: 844, pixelRatio: 2, statusBarHeight: 47 }),
+    // 胶囊与状态栏同为真机 iPhone 典型值（CSS px）：右上角 87×32，下沿 56
+    getMenuButtonBoundingClientRect: () => ({ width: 87, height: 32, top: 24, right: 383, bottom: 56, left: 296 }),
     createCanvas: () => { if (created) throw new Error('createCanvas 只允许一次'); created = true; return canvas; },
     createImage: () => new Image(),
     createInnerAudioContext: () => ({
@@ -76,7 +79,11 @@
   if (location.hash.includes('probe')) {
     // 弹窗居中偏移：与游戏内 MODAL_DY=(effH-860)/2 同公式（等比缩放，effH=round(sh/scale)）
     const MDY = (Math.round(844 / (390 / 540)) - 860) / 2;
-    // 点位格式：[名, 逻辑x, 逻辑y, 是否弹窗内(加 MDY)]
+    // WX-V17.2：HUD 整体下移避让安全区，探针坐标随之平移
+    const HTOP = Math.max(47 / (390 / 540) + 6, 56 / (390 / 540) + 6); // = 83.5
+    const HUD_RIGHT_P = 296 / (390 / 540) - 8; // 胶囊左缘 - 8 = 401.8
+    const VH_P = Math.round(844 / (390 / 540)); // 逻辑视口高 = 1169
+    // 点位格式：[名, 逻辑x, 逻辑y, 偏移类型(0=无, 1=弹窗MDY, 2=HUD_TOP)]
     const pts = [
       ['中牌心', 270, 375, 1], ['左牌心', 108, 383, 1], ['右牌心', 432, 383, 1],
       ['左牌左缘', 46, 284, 1], ['右牌右缘', 494, 284, 1], ['牌间空隙', 193, 375, 1],
@@ -85,8 +92,19 @@
       ['签条左缘', 74, 576, 1], ['签条右缘', 466, 576, 1],
       ['签条左外', 62, 576, 1], ['签条右外', 478, 576, 1],
       ['受牌钮', 270, 726, 1],
-      ['观影钮', 270, 790, 1], ['HUD波次行', 300, 86, 0], ['HUD血条行', 300, 38, 0],
-      ['HUD灵石条', 300, 65, 0], ['HUD灵石文字', 470, 65, 0],
+      ['观影钮', 270, 790, 1],
+      // WX-V17.2 HUD 行（相对 HUD_TOP，偏移类型 2）
+      ['HUD功德行', 40, 22, 2], ['HUD炼气行', 40, 45, 2],
+      ['HUD血条行', 300, 40, 2], ['HUD气血文', 300, 60, 2],
+      ['HUD灵石条', 300, 67, 2], ['HUD灵石文', 470, 71, 2],
+      ['HUD波次行', 300, 84, 2],
+      ['HUD音效钮', HUD_RIGHT_P - 64 + 14, 17, 2], ['HUD暂停钮', HUD_RIGHT_P - 32 + 14, 17, 2],
+      ['HUD状态栏区', 270, 30, 0], ['HUD栏底沿外', 270, HTOP + 80, 0],
+      // 底部技能栏 / 增益行
+      ['底栏增益行', 270, VH_P - 8 - 40 - 12 - 26 - 10 + 13, 0],
+      ['底栏技能行', 270, VH_P - 8 - 40 - 12 + 20, 0],
+      ['底栏技能左', 270 - 20, VH_P - 8 - 40 - 12 + 20, 0],
+      ['底栏下沿', 270, VH_P - 6, 0],
       ['标题行', 270, 184, 1], ['条件行', 270, 202, 1], ['提示行', 270, 224, 1],
       ['拔剑钮心', 270, 543, 0], ['拔剑钮下', 270, 568, 0], ['修炼钮心', 153, 635, 0], ['天机钮心', 387, 635, 0], ['功德行', 270, 226, 0], ['代码行', 60, 1139, 0], ['副题行', 270, 194, 0],
     ];
@@ -94,7 +112,7 @@
     setInterval(() => {
       const out = pts.map(([n, lx, ly, m]) => {
         const dx = Math.round(lx * (390 / 540) * 2);
-        const dy = Math.round((ly + (m ? MDY : 0)) * (390 / 540) * 2); // 弹窗内点加居中偏移
+        const dy = Math.round((ly + (m === 1 ? MDY : m === 2 ? HTOP : 0)) * (390 / 540) * 2);
         const d = c2.getImageData(dx, dy, 1, 1).data;
         return `${n}=#${[d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
       });
@@ -122,6 +140,58 @@
         console.log('SCAN ' + msg);
       }, 1000);
     }
+  }
+
+  // #hudscan（WX-V17.2）：验顶部 HUD 避让安全区/胶囊 + 底部技能栏真的画在下方
+  // 逻辑竖扫描：在给定 x 上从上往下找亮色像素，报告首个亮点、顶栏底沿、底部栏范围
+  if (location.hash.includes('hudscan')) {
+    const Sx = 390 / 540 * 2;
+    const c2 = canvas.getContext('2d'); // 独立上下文（#probe 块内的 c2 只在该分支作用域）
+    // 注意：HUD 与底部栏都在绝对坐标绘制（不在弹窗 translate 内），不加 MDY。
+    const VH = 1170; // 逻辑视口高 ≈ round(844/(390/540))
+    const colBright = (lx, ly) => {
+      const px = Math.round(lx * Sx), py = Math.round(ly * Sx);
+      if (px < 0 || px >= 780 || py < 0 || py >= 1688) return -1;
+      const d = c2.getImageData(px, py, 1, 1).data;
+      return 0.299 * d[0] + 0.587 * d[1] + 0.114 * d[2];
+    };
+    const vScan = (lx, from, to) => {
+      const segs = [];
+      let inSeg = false, start = 0;
+      for (let ly = from; ly <= to; ly += 2) {
+        const bright = colBright(lx, ly) > 30;
+        if (bright && !inSeg) { inSeg = true; start = ly; }
+        if (!bright && inSeg) { inSeg = false; if (ly - start >= 4) segs.push(`${start}-${ly}`); }
+      }
+      if (inSeg) segs.push(`${start}-${to}`);
+      return segs;
+    };
+    const hScan = (ly, from, to) => {
+      const segs = [];
+      let inSeg = false, start = 0;
+      for (let lx = from; lx <= to; lx += 2) {
+        const bright = colBright(lx, ly) > 30;
+        if (bright && !inSeg) { inSeg = true; start = lx; }
+        if (!bright && inSeg) { inSeg = false; if (lx - start >= 4) segs.push(`${start}-${lx}`); }
+      }
+      return segs;
+    };
+    setInterval(() => {
+      // 关键探针（逻辑坐标）：
+      // 1) 顶栏：左列文字行、气血条/灵石条/波次行、音效与暂停钮
+      // 2) 状态栏区（y<HUD_TOP）必须与顶栏底色一致（即被底色盖住，不露战场）
+      // 3) 底部技能栏与增益行必须在屏幕下半部
+      const hudTop = 83.5;
+      const vLeft = vScan(30, 0, hudTop + 96);
+      const vRight = vScan(300, 0, hudTop + 96);
+      const hHp = hScan(hudTop + 40, 0, 540);   // 气血条行（行 B）
+      const hBtn = hScan(hudTop + 17, 0, 540);  // 按钮行（行 A）
+      const hExp = hScan(hudTop + 67, 0, 540);  // 灵石条行（行 D）
+      const hSkill = hScan(VH - 8 - 40 - 12 + 20, 0, 540);
+      const hBuff = hScan(VH - 8 - 40 - 12 - 26 - 10 + 13, 0, 540);
+      const vBottom = vScan(270, VH - 150, VH);
+      console.log(`HUDSCAN top=${hudTop} vLeft:[${vLeft.join(',')}] vRight:[${vRight.join(',')}] hBtn:[${hBtn.join(',')}] hHp:[${hHp.join(',')}] hExp:[${hExp.join(',')}] hBuff:[${hBuff.join(',')}] hSkill:[${hSkill.join(',')}] vBottom:[${vBottom.join(',')}]`);
+    }, 1000);
   }
 })();
 </script>

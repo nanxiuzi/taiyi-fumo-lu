@@ -25,6 +25,23 @@ function createViewport(logicalW, logicalH) {
   const dpr = Math.min(sys.pixelRatio || 2, 3);
   const sw = sys.windowWidth || 390;
   const sh = sys.windowHeight || 844;
+  // WX-V17.2 安全区：状态栏高度与右上角微信胶囊按钮（均需按 scale 折算为逻辑坐标）。
+  // 真机上 HUD 若从 y=0 起画，会正好被状态栏（时间/电量）和胶囊（···/⊗）盖住。
+  let statusBar = 20;
+  try {
+    statusBar = Number(sys.statusBarHeight) || 20;
+  } catch (_) {
+    statusBar = 20;
+  }
+  let menu = null;
+  try {
+    if (typeof wx.getMenuButtonBoundingClientRect === 'function') {
+      const m = wx.getMenuButtonBoundingClientRect();
+      if (m && m.bottom > 0) menu = m;
+    }
+  } catch (_) {
+    menu = null;
+  }
   const canvas = wx.createCanvas();
   canvas.width = Math.round(sw * dpr);
   canvas.height = Math.round(sh * dpr);
@@ -36,10 +53,22 @@ function createViewport(logicalW, logicalH) {
   const scaleX = scale;
   const scaleY = scale;
 
+  // 安全区阈值（逻辑坐标）
+  const safeTop = statusBar / scale;
+  const capsule = menu
+    ? { left: menu.left / scale, right: menu.right / scale, top: menu.top / scale, bottom: menu.bottom / scale }
+    : null;
+
   return {
     canvas,
     ctx: canvas.getContext('2d'),
     dpr,
+    // 状态栏下沿（逻辑）：HUD 顶栏从这里开始
+    safeTop,
+    // 右上角胶囊矩形（逻辑）：顶栏右侧内容必须让开；null 表示取不到
+    capsule,
+    // 胶囊下沿（逻辑）：开局按钮等不应进入的高度线
+    capsuleBottom: capsule ? capsule.bottom : safeTop + 44,
     // 设备像素下的适配因子（画布变换用；render() 引用 vp.scaleX/scaleY/offsetX/offsetY）
     scaleX: scaleX * dpr,
     scaleY: scaleY * dpr,
