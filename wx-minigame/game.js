@@ -376,12 +376,20 @@ let comboTimer = 0;
 let lastComboMilestone = 0;
 let comboBannerTimer = 0;
 let comboBannerText = '';
+let comboBannerY = HUD_TOP + 92 + 56; // WX-V17.4：播报实际绘制 y，供快照/像素探针校对
 let hintTimer = 7;
 let tubeShakeT = 0;
 let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
 let lvGraceUntil = 0; // WX-V17.1：受牌后至此前不弹下一次翻牌
+// WX-V17.4：翻牌硬间隔。
+// 根因：lvGraceUntil 只拦弹窗不拦入账，缓冲期内经验全部存着，解禁瞬间直接溢出，
+// 表现为刚受牌又翻。实测（.tmp-divsim.js）间隔为 12.4 → 1.9 → 12.6 → 2.0 的冷热交替，
+// 最短 1.3s；而把缓冲从 1.1s 加到 2.0s 反而更差（中位 7.9s → 4.9s）。
+// 现改为：门槛期内经验「最多填满一条」不外溢，且两次翻牌至少隔 DIV_MIN_GAP 秒。
+let lastDivAcceptAt = 0;
+const DIV_MIN_GAP = 8;
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V17.3';
+const BUILD_LABEL = 'WX-V17.4';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -717,6 +725,7 @@ function acceptPickedCard() {
   // 根因：受牌瞬间地上残留的经验宝石被一次吸光，叠满 expNeed 立刻又开一次翻牌，
   // 玩家看到的就是「翻牌没多久又开始翻牌」，完全来不及反应。
   lvGraceUntil = uiClock + 1.1;
+  lastDivAcceptAt = uiClock;
   syncBgmState();
   playSfx('cast', 660, 0.1);
 }
@@ -756,14 +765,21 @@ function closeChest() {
 
 function gainExp(n) {
   exp += n;
-  // WX-V17.1：受牌后 1.1 秒内不触发下一次翻牌（经验照收，但不弹窗）
-  if (uiClock < lvGraceUntil) return;
+  // WX-V17.4：下次翻牌的门槛 = max(受牌缓冲结束, 距上次受牌 DIV_MIN_GAP 秒)。
+  // 门槛期内经验不丢，但最多填满下一条——绝不超存。
+  // 关键：先前的 `if (uiClock < lvGraceUntil) return;` 只是不弹窗，经验却全部存着，
+  // 解禁那一刻 exp 远超 expNeed，只减一次就翻，剩下抵消半条 → 连续两三次翻牌。
+  const gate = Math.max(lvGraceUntil, lastDivAcceptAt + DIV_MIN_GAP);
+  if (uiClock < gate) {
+    if (exp > expNeed) exp = expNeed;
+    return;
+  }
   if (exp >= expNeed) {
     exp -= expNeed;
     level += 1;
     // 新手期放缓曲线（1.12 vs 1.32）：前 3 局升级频率提升约 40%
     if (isNewbieRun()) expNeed = Math.max(4, Math.round(expNeed * 1.12));
-    else expNeed = Math.round(expNeed * 1.32);
+    else expNeed = Math.round(expNeed * 1.42);
     // WX-V17.1：溢出结转封顶。
     // 根因：受牌后灵石被一次吸光时 exp 可能远超 expNeed（如 405/9），
     // 只减一次后还剩 396，下一颗灵石就又弹翻牌，表现为「翻牌没多久又开始翻牌」。
@@ -2896,7 +2912,6 @@ function drawHud() {
   ctx.textAlign = 'right';
   const needLeft = Math.max(0, expNeed - exp);
   ctx.fillText(needLeft <= 0 ? '灵石已满 · 可翻牌' : `灵石 ${exp}/${expNeed}`, HUD_RIGHT, 71);
-
   // ---- 行 E（y 84）：波次 ----
   ctx.fillStyle = '#b8c4c0';
   ctx.font = '12px serif';
@@ -2931,11 +2946,17 @@ function drawHintAndBanner() {
     ctx.font = 'bold 24px serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
+    // WX-V17.4：连斩/受牌等播报下移到战斗区中上部。
+    // 原 y=170 而 HUD 底沿在 175.5（HUD_TOP 83.5 + barH 92），文字直接压在
+    // 气血条（abs 117.5~130.5）与灵石条上——玩家根本读不到血。
+    // 现在取 HUD 底沿再下 56px，既离开顶栏，又仍在战况可视区。
+    const bannerY = HUD_TOP + 92 + 56;
+  comboBannerY = bannerY;
     ctx.strokeStyle = 'rgba(8, 12, 14, 0.8)';
     ctx.lineWidth = 4;
-    ctx.strokeText(comboBannerText, W / 2, 170);
+    ctx.strokeText(comboBannerText, W / 2, bannerY);
     ctx.fillStyle = '#ffe9b0';
-    ctx.fillText(comboBannerText, W / 2, 170);
+    ctx.fillText(comboBannerText, W / 2, bannerY);
     ctx.restore();
   }
   if (hintTimer > 0 && state === 'playing') {
@@ -4247,8 +4268,9 @@ function resetRun() {
   score = 0;
   level = 1;
   exp = 0;
-  expNeed = isNewbieRun() ? 5 : 6;
+  expNeed = isNewbieRun() ? 5 : 7;
   lvGraceUntil = 0; // WX-V17.1：新局清除受牌缓冲区
+  lastDivAcceptAt = 0; // WX-V17.4：新局清除翻牌间隔起点
   combo = 0;
   comboTimer = 0;
   lastComboMilestone = 0;
@@ -4446,6 +4468,7 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     pendingDivAt: Math.round(pendingDivAt * 100) / 100, // 调试：摇签动画起点
     flipDone: Math.round(clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1) * 100) / 100, // 调试：翻牌完成度
     lvGrace: Math.max(0, Math.round((lvGraceUntil - uiClock) * 100) / 100), // 调试：受牌缓冲区剩余秒数
+    divGap: Math.max(0, Math.round((lastDivAcceptAt + DIV_MIN_GAP - uiClock) * 100) / 100), // 调试：翻牌硬间隔剩余秒数
     divGrades: divCards.map((c) => c.grade),
     divNames: divCards.map((c) => (c.u ? c.u.name : '功德赐福')),
     hitDiag: lastHitDiag, // 调试：最近一次命中的热点 id（或落点坐标）
@@ -4453,6 +4476,7 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     shake: Math.round(shake * 10) / 10,
     // WX-V17.2：顶部安全区与底部技能栏（真机适配回归点）
     hudTop: Math.round(HUD_TOP * 10) / 10,
+    bannerY: Math.round(comboBannerY * 10) / 10, // WX-V17.4：连斩播报位置
     hudRight: Math.round(HUD_RIGHT * 10) / 10,
     safeTop: Math.round(vp.safeTop * 10) / 10,
     capsuleBottom: vp.capsule ? Math.round(vp.capsule.bottom * 10) / 10 : null,
@@ -4469,11 +4493,18 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
   }),
   debug: {
     finishGame,
-    get resultView() { return resultView; },
+    get expNeed() { return expNeed; },
+    get pendingDiv() { return divCards.length > 0; },
     hotspotList: () => hotspots.map((h) => ({ id: h.id, x: h.x, y: h.y, w: h.w, h: h.h })),
     get activeStage() { return activeStage; },
+    get resultView() { return resultView; }, // WX-V17.3：供测试校对结算文案
     resetRun,
     gainExp,
+    pickCard,
+    acceptPickedCard,
+    showBanner: showComboBanner,
+    // WX-V17.4：测试专用——清除翻牌门槛，否则受牌后的 DIV_MIN_GAP 会把后续 gainExp 全拦下
+    clearDivGate: () => { lastDivAcceptAt = -999; lvGraceUntil = 0; },
     damagePlayer,
     spawnPickup,
     applyRevive,

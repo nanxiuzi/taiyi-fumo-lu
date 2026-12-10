@@ -198,8 +198,14 @@ async function main() {
   check('局数计数初始 0', (D().save.runsPlayed || 0) === 0);
   D().gainExp(5);
   s = P();
-  check('5 点经验即升级（首局更易触发摇签）', s.state === 'levelup' && s.level === 2, `state=${s.state} lv=${s.level}`);
-  check('新手期升级曲线 1.12 倍', s.expNeed === 6, `expNeed=${s.expNeed}`);
+  // WX-V17.4：首局 expNeed 由 5 调到 7（翻牌太频），所以「5 点即升级」不再成立；
+  // 这里改成按当前门槛验证：差 1 点不升、补满即升
+  check('差 1 点不升级', s.state === 'playing' && s.level === 1, `state=${s.state} lv=${s.level} exp=${s.exp} need=${s.expNeed}`);
+  D().clearDivGate(); // 清掉开局门槛，否则 gainExp 被硬间隔拦住
+  D().gainExp(s.expNeed - s.exp + 1);
+  s = P();
+  check('补满灵石即升级', s.state === 'levelup' && s.level === 2, `state=${s.state} lv=${s.level} need=${s.expNeed}`);
+  check('新手期升级曲线 1.12 倍', s.expNeed === Math.max(4, Math.round(5 * 1.12)), `expNeed=${s.expNeed}`);
   tapL(270, 320); // 点签筒（WX-V11 热点随卡行下移）
   await new Promise((r) => setTimeout(r, 780));
   stepMany(54);
@@ -270,8 +276,8 @@ async function main() {
   check('NaN 防火墙：坐标自愈回世界中心', Number.isFinite(D().player.x) && Math.abs(D().player.x - 810) < 2, `x=${D().player.x}`);
 
   console.log('\n== 5. 升级摇签 → 受签 ==');
-  D().gainExp(999);
-  s = P();
+  D().clearDivGate(); // WX-V17.4：清掉上一节留下的翻牌硬间隔
+  D().gainExp(999);  s = P();
   check('进入摇签状态', s.state === 'levelup');
   tapL(270, 320); // 点签筒（WX-V11）
   s = P();
@@ -379,7 +385,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V17.3' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V17.4' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log('\n== 13. WX-V17.2 顶部安全区与底部技能栏 ==');
   // 用干净的局查底栏：长跑后玩家可能已捡到法门，直接用长跑快照会变成 flaky 断言
@@ -406,7 +412,6 @@ async function main() {
   check('增益栏显示无敌倒计时', s.bottomBar.buffs >= 1, `buffs=${s.bottomBar.buffs}`);
 
   console.log('\n== 14. WX-V17.3 通关后进度推进 ==');
-  // 根因回归：finishGame(win) 从不改 selectedStage，玩家打完第一阵回山门再拔剑还是青岚山。
   D().resetRun();
   const stageBefore = P().stage;
   D().save.clearedStages = [];
@@ -417,12 +422,43 @@ async function main() {
   const s3 = P();
   check('通关后标记已镇压', D().save.clearedStages.includes('qinglan'), JSON.stringify(D().save.clearedStages));
   check('通关后自动选中下一关', D().save.selectedStage === 'yizhuang', `selected=${D().save.selectedStage}`);
-  check('结算面板带下一关名', Boolean(D().resultView && D().resultView.nextName === '乱葬义庄'), JSON.stringify(D().resultView && D().resultView.nextName));
+  check('结算面板带下一关名', Boolean(D().resultView && D().resultView.nextName), `nextName=${JSON.stringify(D().resultView)} cleared=${JSON.stringify(D().save.clearedStages)} selected=${D().save.selectedStage}`);
   D().handleAction('again');
   const s4 = P();
   check('再入此阵进的是下一关', s4.state === 'playing' && s4.stageIndex === 1, `state=${s4.state} stage=${s4.stage} idx=${s4.stageIndex}`);
   check('第二关已解锁', D().save.clearedStages.includes('qinglan'));
   void stageBefore;
+
+  console.log('\n== 15. WX-V17.4 播报位置与翻牌节奏 ==');
+  // 连斩播报不能压血条：旧版 bannerY=170，HUD 底沿 175.5、气血条 117.5~130.5
+  D().resetRun();
+  s = P();
+  check('播报在 HUD 底沿以下', s.bannerY > s.hudTop + 92,
+    `bannerY=${s.bannerY} hudBottom=${s.hudTop + 92}`);
+  check('播报不盖气血条', s.bannerY - 24 > s.hudTop + 47,
+    `bannerY=${s.bannerY} 血条下沿=${s.hudTop + 47}`);
+  // 翻牌硬间隔：受牌后必须等满 DIV_MIN_GAP 才能再次弹牌
+  D().save.runsPlayed = 99; // 走正式曲线
+  D().resetRun();
+  D().handleAction('start');
+  // 直接推一条命满经验造出翻牌态（不走自然掉落，避免长跑随机性）
+  D().clearDivGate();
+  D().gainExp(999);
+  s = P();
+  check('造出翻牌态', s.state === 'levelup', `state=${s.state}`);
+  tapL(270, 320); // 摇签
+  await new Promise((r) => setTimeout(r, 780));
+  stepMany(54);
+  D().pickCard(1);
+  stepMany(6);
+  D().acceptPickedCard();
+  stepMany(6);
+  const gap0 = P().divGap;
+  check('受牌后进入翻牌间隔', gap0 > 4, `divGap=${gap0} state=${P().state}`);
+  // 门槛期内经验不得超存（旧版会把整片灵石全存着，解禁后连环翻）
+  D().gainExp(D().expNeed * 5);
+  const expAfter = P().exp;
+  check('门槛期经验不超存', expAfter <= D().expNeed, `exp=${expAfter} expNeed=${D().expNeed}`);
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);

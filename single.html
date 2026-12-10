@@ -856,6 +856,9 @@ window.addEventListener('unhandledrejection', (e) => {
   let lastTime = 0;
   let elapsed = 0;
 let lvGraceUntil = 0; // WX-V17.1：受签后至此（秒）不弹下一次选牌
+// WX-V17.4：翻牌硬间隔（与 wx 端常量保持一致）
+let lastDivAcceptAt = 0;
+const DIV_MIN_GAP = 8;
   let spawnClock = 0;
   let nextEliteTime = 25;
   let score = 0;
@@ -1287,6 +1290,7 @@ const upgrades = [
     });
     elapsed = 0;
     lvGraceUntil = 0; // WX-V17.1：新局清除受签缓冲区
+    lastDivAcceptAt = 0; // WX-V17.4：新局清除翻牌间隔起点
     spawnClock = 0;
     nextEliteTime = 25;
     score = 0;
@@ -1606,6 +1610,7 @@ const upgrades = [
     $('#levelup').classList.add('hide');
     state = 'playing';
     lvGraceUntil = elapsed + 1.1; // WX-V17.1：受签缓冲区，防止残留灵珠立即再触发选牌
+    lastDivAcceptAt = elapsed; // WX-V17.4：翻牌硬间隔起点
     syncBgmState();
     updateHud();
     if (d.u && d.u.evo) {
@@ -1695,12 +1700,18 @@ const upgrades = [
 
   function gainExp(amount) {
     exp += amount;
-    // WX-V17.1：受签后缓冲区（与 wx 端一致），防止残留灵珠一次吸光后立刻又弹选牌
-    if (elapsed < lvGraceUntil) return;
+    // WX-V17.4：下次翻牌门槛 = max(受牌缓冲结束, 距上次受牌 DIV_MIN_GAP 秒)。
+    // 门槛期内经验不丢，但最多填满下一条——绝不超存，否则解禁瞬间直接溢出，
+    // 表现为「刚受牌又翻」（wx 端同样修正，实测最短间隔从 1.3s 升到 8s+）。
+    const gate = Math.max(lvGraceUntil, lastDivAcceptAt + DIV_MIN_GAP);
+    if (elapsed < gate) {
+      if (exp > expNeed) exp = expNeed;
+      return;
+    }
     if (exp >= expNeed && state === 'playing') {
       exp -= expNeed;
       if (isNewbieRun()) expNeed = Math.max(4, Math.ceil(expNeed * 1.12));
-      else expNeed = Math.ceil(expNeed * 1.32);
+      else expNeed = Math.ceil(expNeed * 1.42);
       // WX-V17.1：溢出结转封顶（同 wx 端），避免一次吸光后连续选牌
       exp = Math.min(Math.max(0, exp), Math.floor(expNeed * 0.5));
       level += 1;

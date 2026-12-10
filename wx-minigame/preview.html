@@ -194,6 +194,51 @@
     }
   }
 
+  // #bannertest：进入战斗后强制产生一条播报，便于 #bannerscan 扫描
+  if (location.hash.includes('bannertest')) {
+    let done = false;
+    const t2 = setInterval(() => {
+      const P = window.__OHMYGAME_PLAYTEST__;
+      if (!P || !P.debug) return;
+      if (done) return;
+      const s = P.snapshot();
+      if (s.state === 'playing' && s.elapsed >= 0.6) {
+        done = true;
+        clearInterval(t2);
+        P.debug.showBanner('十连斩 · 妖邪辟易！');
+        console.log(`BANNERTEST fired at ${s.elapsed.toFixed(2)}s hudTop=${s.hudTop}`);
+      }
+    }, 250);
+  }
+  // #bannerscan（WX-V17.4）：验连斩播报不再压血条。
+  // 旧版 bannerY=170，而 HUD 底沿 175.5、气血条在 117.5~130.5，文字直接盖在血条上。
+  if (location.hash.includes('bannerscan')) {
+    const Sx = 390 / 540 * 2;
+    const cb = canvas.getContext('2d');
+    const br = (lx, ly) => {
+      const px = Math.round(lx * Sx), py = Math.round(ly * Sx);
+      if (px < 0 || px >= 780 || py < 0 || py >= 1688) return -1;
+      const d = cb.getImageData(px, py, 1, 1).data;
+      return 0.299 * d[0] + 0.587 * d[1] + 0.114 * d[2];
+    };
+    // 横向找亮段（预测文字行）；只在 HUD 底沿以下、雷达左侧扫描，避开战场与雷达
+    const rows = (ly) => {
+      let n = 0;
+      for (let lx = 60; lx <= 480; lx += 2) if (br(lx, ly) > 90) n++;
+      return n;
+    };
+    setInterval(() => {
+      const P = window.__OHMYGAME_PLAYTEST__;
+      if (!P) return;
+      const s = P.snapshot();
+      const hudBottom = s.hudTop + 92;
+      // 逐行统计亮像素数，找出播报文字实际所在带
+      const bands = [];
+      for (let ly = hudBottom - 10; ly <= hudBottom + 140; ly += 4) bands.push(`${ly}:${rows(ly)}`);
+      // 血条区（abs 117.5~130.5）必须保持是血条本身，不被大字扰乱
+      console.log(`BANNERSCAN hudBottom=${hudBottom} bannerY=${s.bannerY} bands=[${bands.join(' ')}]`);
+    }, 1000);
+  }
   // #hudscan（WX-V17.2）：验顶部 HUD 避让安全区/胶囊 + 底部技能栏真的画在下方
   // 逻辑竖扫描：在给定 x 上从上往下找亮色像素，报告首个亮点、顶栏底沿、底部栏范围
   if (location.hash.includes('hudscan')) {
