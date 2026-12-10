@@ -155,15 +155,15 @@ async function main() {
   check('贴图加载失败但游戏存活（fallback 生效）', s.spritesLoaded === 0 && s.state === 'start');
 
   console.log('\n== 2. 天机阁 / 功德修炼界面 ==');
-  tapL(270, 760); // 天机阁按钮
+  tapL(270, 756); // 天机阁按钮
   s = P();
   check('进入天机阁', s.uiScreen === 'rank');
-  tapL(270, 730); // 返回山门
-  tapL(270, 700); // 功德修炼
+  tapL(270, 732); // 返回山门（rankBack）
+  tapL(270, 668); // 功德修炼
   s = P();
   check('进入功德修炼', s.uiScreen === 'cultivate');
   D().save.merit = 500;
-  tapL(270, 795); // 返回山门
+  tapL(270, 785); // 返回山门（cultBack）
   s = P();
   check('返回山门', s.uiScreen === 'home' && s.state === 'start');
 
@@ -171,7 +171,7 @@ async function main() {
   tapL(270, 390); // 乱葬义庄卡片（未解锁）
   s = P();
   check('点击未解锁关卡不生效（仍选中青岚山）', s.stage === 'qinglan');
-  tapL(270, 625); // 拔剑入阵
+  tapL(270, 591); // 拔剑入阵
   s = P();
   check('进入战斗', s.state === 'playing');
   stepMany(120);
@@ -217,7 +217,7 @@ async function main() {
   await new Promise((r) => setTimeout(r, 780));
   s = P();
   check('摇签完成，签文出现', s.pendingDiv === true, `pendingDiv=${s.pendingDiv}`);
-  tapL(270, 723); // 受签入阵
+  tapL(270, 714); // 受签入阵
   s = P();
   check('受签后回到战斗', s.state === 'playing');
 

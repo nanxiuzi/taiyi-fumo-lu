@@ -559,8 +559,8 @@ function shakeTube() {
     pendingDivination = rollDivination();
     tubeShakeT = 0;
     if (pendingDivination.grade === '上上') {
-      wxAdapter.vibrate();
       tone(920, 0.14, 'sine', 0.05);
+      showComboBanner('上上灵签 · 天赐良机！');
     }
   }, 680);
 }
@@ -576,6 +576,7 @@ function acceptDivination() {
   const d = pendingDivination;
   pendingDivination = null;
   if (d.u) {
+    recordUpgrade(d.u);
     if (d.grade === '上上' && !d.u.evo) {
       d.u.apply();
       d.u.apply();
@@ -616,7 +617,10 @@ function openChestModal() {
 
 function closeChest() {
   if (state !== 'chest') return;
-  chestRewards.forEach((r) => r.u.apply());
+  chestRewards.forEach((r) => {
+    if (!r.u.evo) recordUpgrade(r.u);
+    r.u.apply();
+  });
   chestRewards = [];
   state = 'playing';
   syncBgmState();
@@ -633,6 +637,7 @@ function gainExp(n) {
     state = 'levelup';
     levelupRefreshed = false;
     resetDivinationUI();
+    shakeTube();
     syncBgmState();
     playSfx('levelup', 620, 0.1);
   }
@@ -703,6 +708,7 @@ function finishGame(win) {
       ? `道长在无尽试炼中坚守至第 ${endlessWave + 1} 波，功行圆满亦可再来。`
       : `虽败于${activeStage.bossName}之手，然道心不灭，来日再战。`);
   resultView = { win, seal, title, text: unlockMsg ? `${baseText}\n${unlockMsg}` : baseText, totalEarned, timeText: formatTime(elapsed) };
+  lastRunUpgrades = newUpgradeNames();
   releaseJoystick();
   state = 'ended';
   syncBgmState();
@@ -759,17 +765,7 @@ function shoot() {
   for (let i = 0; i < player.count; i++) {
     const target = targets[i % targets.length];
     const ang = Math.atan2(target.y - player.y, target.x - player.x) + rand(-0.05, 0.05);
-    const isCrit = Math.random() < player.crit;
-    shots.push({
-      x: player.x + Math.cos(ang) * 18,
-      y: player.y + Math.sin(ang) * 18,
-      vx: Math.cos(ang) * 475,
-      vy: Math.sin(ang) * 475,
-      r: 8,
-      life: 1.6,
-      damage: isCrit ? Math.round(player.damage * 1.85) : player.damage,
-      crit: isCrit,
-    });
+    addShot(ang);
   }
   playSfx('cast', 660, 0.05);
 }
@@ -802,6 +798,53 @@ function addFloatText(x, y, text, color = '#f3ebd8', size = 14, life = 0.7) {
 function showComboBanner(text) {
   comboBannerText = text;
   comboBannerTimer = 1.9;
+}
+
+// —— 基础技能升级（抽签/宝匣所得）：多发 / 暴击 / 攻速等基础属性进化 ——
+let pendingUpgradeStack = []; // 本局已获基础法门（抽签/宝匣），结算时转为 lastRunUpgrades
+let lastRunUpgrades = []; // 上一局基础法门（主页八卦炉显示）
+
+function recordUpgrade(u) {
+  const st = pendingUpgradeStack.find((s) => s.u === u);
+  if (st) st.n += 1;
+  else pendingUpgradeStack.push({ u, n: 1 });
+}
+
+function newUpgradeNames() {
+  const seen = new Set();
+  for (const f of lastRunUpgrades) seen.add(f);
+  const names = [];
+  for (const st of pendingUpgradeStack) {
+    const label = st.n > 1 ? `${st.u.name}×${st.n}` : st.u.name;
+    if (!seen.has(label)) {
+      seen.add(label);
+      names.push(label);
+    }
+  }
+  return names;
+}
+
+function basePart() {
+  const b = [];
+  if (player.count > 1) b.push(`雷符×${player.count}`);
+  if (player.crit > 0.09) b.push(`暴击 ${Math.round(player.crit * 100)}%`);
+  if (player.interval < 0.42) b.push(`施法 ${player.interval.toFixed(2)}s`);
+  if (player.damage > 20) b.push(`符伤 ${player.damage}`);
+  return b.length ? b.join(' · ') : '基础法门';
+}
+
+function addShot(ang) {
+  const isCrit = Math.random() < player.crit;
+  shots.push({
+    x: player.x + Math.cos(ang) * 18,
+    y: player.y + Math.sin(ang) * 18,
+    vx: Math.cos(ang) * 475,
+    vy: Math.sin(ang) * 475,
+    r: 8,
+    life: 1.6,
+    damage: isCrit ? Math.round(player.damage * 1.85) : player.damage,
+    crit: isCrit,
+  });
 }
 
 function knockbackEnemy(e, fromX, fromY, force) {
@@ -2228,6 +2271,9 @@ function waveText() {
 // =========================================================
 // 9. 顶部 HUD（立即模式绘制 + 暂停/音效热点）
 // =========================================================
+let hpDisplay = 1;
+let lastHpFrameT = 0;
+
 function drawHud() {
   ctx.save();
   ctx.fillStyle = 'rgba(6, 14, 18, 0.72)';
@@ -2248,29 +2294,47 @@ function drawHud() {
   ctx.textAlign = 'center';
   ctx.fillText(formatTime(elapsed), 200, 26);
 
-  // 气血条
+  // 气血条（粗血槽 + 四分刻度 + 缓动显示，右缘至 W-18 与音效/暂停按钮留距）
   const hpPct = clamp(player.hp / player.maxHp, 0, 1);
+  const hpDt = Math.min(0.05, Math.max(0, (Date.now() - lastHpFrameT) / 1000));
+  lastHpFrameT = Date.now();
+  if (hpPct > hpDisplay) hpDisplay = hpPct;
+  else hpDisplay += (hpPct - hpDisplay) * Math.min(1, hpDt * 8);
+  const hpX = 252;
+  const hpW = W - 18 - hpX;
   ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(10, 20, 24, 0.9)';
-  ctx.fillRect(252, 36, 150, 10);
-  ctx.fillStyle = hpPct > 0.3 ? '#8ef5b5' : '#ff6b52';
-  ctx.fillRect(252, 36, 150 * hpPct, 10);
-  ctx.fillStyle = '#8ef5b5';
+  ctx.fillStyle = 'rgba(8, 16, 20, 0.92)';
+  rr(hpX, 30, hpW, 13, 6);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.4)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = hpDisplay > 0.6 ? '#8ef5b5' : hpDisplay > 0.3 ? '#ffd479' : '#ff6b52';
+  rr(hpX + 1.5, 31.5, Math.max(0, (hpW - 3) * hpDisplay), 10, 4.5);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(4, 9, 12, 0.55)';
+  for (const tq of [0.25, 0.5, 0.75]) {
+    const tx = hpX + hpW * tq;
+    ctx.beginPath();
+    ctx.moveTo(tx, 31);
+    ctx.lineTo(tx, 42);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#e6f2e9';
   ctx.font = '12px serif';
-  ctx.textAlign = 'left';
-  ctx.fillText(`气血 ${Math.max(0, Math.ceil(player.hp))}/${Math.ceil(player.maxHp)}`, 252, 58);
+  ctx.fillText(`气血 ${Math.max(0, Math.ceil(player.hp))}/${Math.ceil(player.maxHp)}${player.crit > 0.09 ? ` · 暴击 ${Math.round(player.crit * 100)}%` : ''}`, hpX, 58);
 
   // 经验条
   ctx.fillStyle = 'rgba(10, 20, 24, 0.9)';
-  ctx.fillRect(252, 52, 150, 5);
+  ctx.fillRect(hpX, 52, hpW, 5);
   ctx.fillStyle = '#6bc0a0';
-  ctx.fillRect(252, 52, 150 * clamp(exp / expNeed, 0, 1), 5);
+  ctx.fillRect(hpX, 52, hpW * clamp(exp / expNeed, 0, 1), 5);
 
   // 波次说明
   ctx.fillStyle = '#b8c4c0';
   ctx.font = '12px serif';
   ctx.textAlign = 'left';
-  ctx.fillText(waveText(), 252, 66);
+  ctx.fillText(waveText(), hpX, 66);
 
   // 音效 / 暂停按钮
   iconBtn('sound', W - 100, 10, 38, muted ? '静' : '音', muted);
@@ -2296,14 +2360,14 @@ function drawHud() {
     ctx.restore();
   });
 
-  // Boss 血条
+  // Boss 血条（顶栏正下方通栏，左侧名字右侧百分比）
   const boss = enemies.find((e) => e.kind === 'boss');
   if (boss) {
     const pct = clamp(Math.ceil((boss.hp / boss.maxHp) * 100), 0, 100);
     ctx.fillStyle = 'rgba(10, 8, 8, 0.8)';
-    ctx.fillRect(18, 106, 300, 15);
+    ctx.fillRect(18, 106, W - 36, 15);
     ctx.fillStyle = '#c94a34';
-    ctx.fillRect(18, 106, 300 * (pct / 100), 15);
+    ctx.fillRect(18, 106, (W - 36) * (pct / 100), 15);
     ctx.strokeStyle = 'rgba(235, 200, 120, 0.6)';
     ctx.lineWidth = 1;
     ctx.strokeRect(18, 106, 300, 15);
@@ -2396,17 +2460,25 @@ function drawStartHome() {
   ctx.fillText(activeStage.subtitle, W / 2, 262);
 
   STAGES.forEach((st, idx) => {
-    stageCard(st, idx, 44, 284 + idx * 72, W - 88, 62);
+    stageCard(st, idx, 44, 280 + idx * 66, W - 88, 58);
   });
 
-  uiBtn('start', 120, 594, 300, 62, '拔剑入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 24, radius: 14 });
-  uiBtn('openCultivate', 120, 676, 300, 52, '功德修炼');
-  uiBtn('openRank', 120, 738, 300, 52, '天机阁 · 战绩');
+  uiBtn('start', 120, 560, 300, 62, '拔剑入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 24, radius: 14 });
+  const uNames = lastRunUpgrades.length
+    ? `八卦炉 · ${lastRunUpgrades.join('／')}`
+    : '八卦炉 · 本局基础法门尚未精进';
+  ctx.fillStyle = '#9fd8c0';
+  ctx.font = '13px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(uNames, W / 2, 618);
+  uiBtn('openCultivate', 120, 642, 300, 52, '功德修炼');
+  uiBtn('openRank', 120, 706, 300, 52, '天机阁 · 战绩');
 
   ctx.fillStyle = 'rgba(235, 200, 120, 0.5)';
   ctx.font = '11px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(`代码 ${BUILD_LABEL}`, 14, H - 14);
+  ctx.fillText(`代码 ${BUILD_LABEL}`, 14, H - 30);
 }
 
 function drawCultivate() {
@@ -2429,7 +2501,7 @@ function drawCultivate() {
     const isMax = lv >= t.maxLv;
     const cost = isMax ? 0 : t.costs[lv];
     const canBuy = !isMax && save.merit >= cost;
-    const y = 236 + i * 108;
+    const y = 220 + i * 110;
     ctx.save();
     ctx.fillStyle = 'rgba(20, 36, 40, 0.9)';
     rr(52, y, W - 104, 92, 12);
@@ -2460,7 +2532,7 @@ function drawCultivate() {
     ctx.restore();
   });
 
-  uiBtn('cultBack', 170, 772, 200, 50, '返回山门', { size: 19 });
+  uiBtn('cultBack', 170, 760, 200, 50, '返回山门', { size: 19 });
 }
 
 function drawRank() {
@@ -2518,8 +2590,9 @@ function drawLevelupModal() {
   ctx.font = '15px serif';
   ctx.fillText(divineHintText(), W / 2, 230);
 
-  // 签筒
-  const tubeY = 300;
+  // 签筒（自动摇签：进入本界面即触发，无需手点）
+  if (tubeShakeT <= 0 && !pendingDivination) shakeTube();
+  const tubeY = 262;
   const shakeX = tubeShakeT > 0 ? Math.sin(elapsed * 46) * 7 : 0;
   const tubeX = W / 2 + shakeX;
   ctx.save();
@@ -2544,7 +2617,7 @@ function drawLevelupModal() {
   ctx.textAlign = 'center';
   ctx.fillText('签', tubeX, tubeY + 14);
   ctx.restore();
-  hotspots.push({ id: 'tube', x: tubeX - 70, y: tubeY - 80, w: 140, h: 150, disabled: Boolean(pendingDivination) || tubeShakeT > 0 });
+  hotspots.push({ id: 'tube', x: clamp(tubeX - 70, 0, W - 140), y: tubeY - 80, w: 140, h: 150, disabled: Boolean(pendingDivination) || tubeShakeT > 0 });
 
   // 签文面板
   if (pendingDivination) {
@@ -2597,10 +2670,9 @@ function drawLevelupModal() {
   }
 
   if (pendingDivination) {
-    uiBtn('accept', 150, 696, 240, 54, '受签入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 22, radius: 14 });
+    uiBtn('accept', 150, 686, 240, 56, '受签入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 22, radius: 14 });
   }
-  const refreshDisabled = levelupRefreshed;
-  uiBtn('refresh', 150, 762, 240, 44, levelupRefreshed ? '本次进阶已再摇灵签' : '观影再摇一签（秘卷）', {
+  uiBtn('refresh', 150, 754, 240, 44, levelupRefreshed ? '本次进阶已再摇灵签' : '观影再摇一签（秘卷）', {
     size: 15,
     disabled: levelupRefreshed || tubeShakeT > 0,
     bg: '#233036',
@@ -2684,6 +2756,8 @@ function drawReviveModal() {
   ctx.fillText('每局可借玄门秘卷满血复生一次，并震退周围妖邪', W / 2, 388, 440);
   uiBtn('reviveAd', 100, 430, 340, 60, '观影复活 · 满血再战', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 22, radius: 14 });
   uiBtn('reviveSkip', 150, 494, 240, 50, '直接结算', { size: 18 });
+  // 宽幅兜底热区（先注册，精确按钮优先）——真机观影复活细按误差容错
+  hotspots.push({ id: 'reviveAd', x: 80, y: 415, w: W - 160, h: 92 });
 }
 
 function drawPauseModal() {
@@ -2697,6 +2771,8 @@ function drawPauseModal() {
   ctx.fillStyle = '#f3ead6';
   ctx.font = 'bold 30px serif';
   ctx.fillText('暂歇片刻', W / 2, 338);
+  // 宽幅兜底热区（先注册：findHit 倒序命中，后注册的精确按钮优先）——真机细按误差容错
+  hotspots.push({ id: 'resume', x: W / 2 - 110, y: 330, w: 220, h: 100 });
   uiBtn('resume', 140, 372, 240, 56, '继续伏魔', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', radius: 14 });
   uiBtn('sound', 140, 424, 240, 46, muted ? '音效 · 已静' : '音效 · 开', { size: 17 });
   uiBtn('pauseRestart', 140, 512, 240, 50, '重入此阵', { size: 19 });
@@ -3082,6 +3158,8 @@ function resetRun() {
     evoFire: false,
   });
 
+  pendingUpgradeStack = [];
+  lastRunUpgrades = [];
   score = 0;
   level = 1;
   exp = 0;

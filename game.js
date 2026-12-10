@@ -672,6 +672,11 @@ window.addEventListener('unhandledrejection', (e) => {
   // 6. 界面渲染：关卡选择 & 功德修炼弹窗
   // =========================================================
   function renderStagePicker() {
+    const uNames = lastRunUpgrades.length
+      ? `八卦炉 · ${lastRunUpgrades.join('／')}`
+      : '八卦炉 · 本局基础法门尚未精进';
+    const furnace = $('#furnaceLine');
+    if (furnace) furnace.textContent = uNames;
     activeStage = getCurrentStage();
     $('#stageSubtitle').textContent = activeStage.subtitle;
     $('#stageDesc').textContent = activeStage.desc;
@@ -806,6 +811,20 @@ window.addEventListener('unhandledrejection', (e) => {
     $('#hp').textContent = curHp;
     $('#maxHp').textContent = maxHp;
     $('#hpFill').style.width = `${hpPct}%`;
+    const hpFillEl = $('#hpFill');
+    if (hpFillEl) {
+      hpFillEl.classList.toggle('hp-low', hpPct <= 30);
+      hpFillEl.classList.toggle('hp-mid', hpPct > 30 && hpPct <= 60);
+    }
+    const critTag = $('#critTag');
+    if (critTag) {
+      if (player.crit > 0.09) {
+        critTag.textContent = `暴击 ${Math.round(player.crit * 100)}%`;
+        critTag.classList.remove('hide');
+      } else {
+        critTag.classList.add('hide');
+      }
+    }
     $('#xp').style.width = `${clamp((exp / expNeed) * 100, 0, 100)}%`;
     $('#wave').textContent = isEndlessRun()
       ? `无尽 · 第 ${endlessWave + 1} 波`
@@ -828,6 +847,8 @@ window.addEventListener('unhandledrejection', (e) => {
     decorSeedTick += 1;
     activeStage = getCurrentStage();
     $('#stageSubtitle').textContent = activeStage.subtitle;
+    pendingUpgradeStack = [];
+    lastRunUpgrades = [];
 
     const bonusAtk = (save.talents.attack || 0) * 6;
     const bonusHp = (save.talents.hp || 0) * 25;
@@ -919,6 +940,29 @@ window.addEventListener('unhandledrejection', (e) => {
   function addFloatText(x, y, text, color, size = 15, life = 0.65) {
     if (floatTexts.length > 42) floatTexts.shift();
     floatTexts.push({ x, y, text, color, size, life, maxLife: life });
+  }
+
+  // —— 基础法门（抽签/宝匣所得）：结算后主页八卦炉展示 ——
+  let pendingUpgradeStack = [];
+  let lastRunUpgrades = [];
+
+  function recordUpgrade(u) {
+    const st = pendingUpgradeStack.find((s) => s.u === u);
+    if (st) st.n += 1;
+    else pendingUpgradeStack.push({ u, n: 1 });
+  }
+
+  function newUpgradeNames() {
+    const names = [];
+    const seen = new Set();
+    for (const st of pendingUpgradeStack) {
+      const label = st.n > 1 ? `${st.u.name}×${st.n}` : st.u.name;
+      if (!seen.has(label)) {
+        seen.add(label);
+        names.push(label);
+      }
+    }
+    return names;
   }
 
   function showComboBanner(text) {
@@ -1125,6 +1169,7 @@ window.addEventListener('unhandledrejection', (e) => {
     const d = pendingDivination;
     pendingDivination = null;
     if (d.u) {
+      recordUpgrade(d.u);
       d.u.apply();
       if (d.grade === '上上' && !d.u.evo) d.u.apply(); // 上上签：效果双倍
     }
@@ -1178,6 +1223,7 @@ window.addEventListener('unhandledrejection', (e) => {
       const r = Math.random();
       const grade = r < 0.1 ? '上上' : r < 0.35 ? '上吉' : '中吉';
       pick.apply();
+      recordUpgrade(pick);
       if (grade === '上上' && !pick.evo) pick.apply(); // 上上签：效果双倍
       granted.push({ u: pick, grade });
     }
@@ -1312,6 +1358,7 @@ window.addEventListener('unhandledrejection', (e) => {
       playSfx('levelup', 880, 0.2);
     }
     persistSave();
+    lastRunUpgrades = newUpgradeNames();
 
     $('#resultSeal').textContent = win ? '镇' : '陨';
     $('#resultTitle').textContent = win ? '伏魔成功' : isEndless ? '无尽败退' : '道心受创';
