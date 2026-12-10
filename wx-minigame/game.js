@@ -371,7 +371,7 @@ let hintTimer = 7;
 let tubeShakeT = 0;
 let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V10';
+const BUILD_LABEL = 'WX-V11';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -550,6 +550,7 @@ const GRADE_DEFS = {
 
 let pendingDivination = null; // 当前待受签的签文（摇签后生成）
 let divPickIndex = -1; // 三张牌中点选的牌（-1 未选）
+let divPickT = -9; // 点选特效起点（uiClock 秒）
 
 function rollDivination() {
   const roll = Math.random();
@@ -570,6 +571,7 @@ function resetDivinationUI() {
   pendingDivAt = 0;
   tubeShakeT = 0;
   divPickIndex = -1;
+  divPickT = -9;
 }
 
 function shakeTube() {
@@ -604,7 +606,9 @@ function pickCard(idx) {
   if (flipsDone < 1) return; // 翻牌未完成时不响应
   if (idx < 0 || idx > 2 || idx === divPickIndex) return;
   divPickIndex = idx;
-  tone(520 + idx * 70, 0.07, 'sine', 0.04);
+  divPickT = uiClock; // 点选特效起点：金环冲+四芒星闪+呼吸金光
+  tone(560 + idx * 80, 0.08, 'sine', 0.045);
+  tone(1120 + idx * 80, 0.14, 'triangle', 0.02);
 }
 
 function acceptPickedCard() {
@@ -2878,7 +2882,9 @@ function drawLevelupModal() {
   if (tubeShakeT <= 0 && !pendingDivination) shakeTube();
   const CARD_W = 132;
   const CARD_H = 190;
-  const ROW_Y = 268;
+  const ROW_Y = 280; // WX-V11：下移避开标题区
+  const CARD_GAP = 16;
+  const ROW_X = (W - CARD_W * 3 - CARD_GAP * 2) / 2; // 三牌整行居中（原公式右牌溢出屏幕被裁）
   const CX = W / 2;
   const haveDiv = Boolean(pendingDivination);
   // 摇签进行中（签文未出）时牌堆保持合拢背面；flip 动画一律以签文生成为起点，
@@ -2889,19 +2895,51 @@ function drawLevelupModal() {
   const squeeze = Math.abs(Math.cos(Math.PI * flipBase));
   const spread = 38 + 58 * easeF;
   for (let i = 0; i < 3; i++) {
-    const cxI = CX + (i - 1) * (CARD_W + 26);
-    const off = (i - 1) * 30 * easeF;
+    const cxI = ROW_X + i * (CARD_W + CARD_GAP);
+    const off = (i === 1 ? -10 : 8) * easeF; // 中牌微拱（原 ±30 竖向错落导致三牌文字行互相穿插）
     const yI = ROW_Y + off;
     const flipI = clamp(flipBase * 3 - i * 0.55, 0, 1);
     const sqI = flipI <= 0 ? 1 : Math.abs(Math.cos(Math.PI * flipI));
     const faceI = flipI > 0.5;
     ctx.save();
-    // 选中态：上浮 + 放大 + 金色高亮框
+    // 选中态：呼吸金光 + pop 弹跳 + 金环冲 + 四芒星闪（WX-V11 点选特效）
     if (haveDiv && divPickIndex === i && flipBase >= 1) {
-      ctx.translate(cxI, yI - 12);
-      ctx.scale(1.06, 1.06);
-      ctx.translate(-cxI, -yI);
-      setShadow('#ffe48f', 18);
+      const pickAge = uiClock - divPickT;
+      const pop = 1 + 0.05 * Math.exp(-pickAge * 3);
+      ctx.translate(cxI + CARD_W / 2, yI + CARD_H / 2 - 8);
+      ctx.scale(1.05 * pop, 1.05 * pop);
+      ctx.translate(-(cxI + CARD_W / 2), -(yI + CARD_H / 2 - 8));
+      setShadow('#ffe48f', 16 + 6 * Math.sin(uiClock * 4));
+      for (let ri = 0; ri < 3; ri++) {
+        const rp = (pickAge * 1.6 - ri * 0.18) / 0.55;
+        if (rp > 0 && rp < 1) {
+          ctx.save();
+          ctx.globalAlpha = (1 - rp) * 0.85;
+          ctx.strokeStyle = '#ffe48f';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(cxI + CARD_W / 2, yI + CARD_H / 2, 58 + rp * 56, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      if (pickAge < 0.28) {
+        const sp = pickAge / 0.28;
+        ctx.save();
+        ctx.globalAlpha = 1 - sp;
+        ctx.strokeStyle = '#fff3cf';
+        ctx.lineWidth = 2;
+        const fx = cxI + CARD_W / 2;
+        const fy = yI + CARD_H / 2;
+        const L0 = 34 + sp * 60;
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
+          ctx.beginPath();
+          ctx.moveTo(fx + dx * 22, fy + dy * 22);
+          ctx.lineTo(fx + dx * L0, fy + dy * L0);
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
     } else if (haveDiv && flipBase >= 1 && divPickIndex >= 0 && divPickIndex !== i) {
       ctx.globalAlpha = 0.45;
     }
@@ -2955,7 +2993,7 @@ function drawLevelupModal() {
     hotspots.push({
       id: `pick:${i}`,
       x: cxI - 8,
-      y: ROW_Y - 12 + uiShiftY,
+      y: yI - 12 + uiShiftY, // 跟随拱形偏移，不再固定行顶
       w: CARD_W + 16,
       h: CARD_H + 24,
       disabled: !haveDiv || flipBase < 1,
@@ -2966,7 +3004,7 @@ function drawLevelupModal() {
     drawCardFace(pendingDivination, clamp((uiClock - pendingDivAt - 1.1) / 0.4, 0, 1));
   }
   // 签筒热点（shakeTube 仍由 refresh 广告兜底触发）
-  hotspots.push({ id: 'tube', x: 205, y: 250 + uiShiftY, w: 130, h: 210, disabled: Boolean(pendingDivination) || tubeShakeT > 0 });
+  hotspots.push({ id: 'tube', x: W / 2 - 60, y: 260 + uiShiftY, w: 120, h: 200, disabled: Boolean(pendingDivination) || tubeShakeT > 0 });
 
   if (haveDiv && flipBase >= 1) {
     uiBtn('accept', 150, 704, 240, 52, '受牌入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 21, radius: 14 });

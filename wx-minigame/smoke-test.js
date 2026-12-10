@@ -195,10 +195,13 @@ async function main() {
   s = P();
   check('5 点经验即升级（首局更易触发摇签）', s.state === 'levelup' && s.level === 2, `state=${s.state} lv=${s.level}`);
   check('新手期升级曲线 1.12 倍', s.expNeed === 6, `expNeed=${s.expNeed}`);
-  tapL(270, 300); // 点签筒
+  tapL(270, 320); // 点签筒（WX-V11 热点随卡行下移）
   await new Promise((r) => setTimeout(r, 780));
   stepMany(54);
-  tapL(270, 714); // 受牌入阵
+  tapL(108, 383); // 点选左牌（行首牌心：ROW_X 42 + 66 = 108，行心 y ≈ 375+8）
+  s = P();
+  check('点选左牌后 divPick 生效', s.divPick === 0, `divPick=${s.divPick}`);
+  tapL(270, 726); // 受牌入阵（按钮随卡行下移）
   s = P();
   check('首局受签入阵回到战斗', s.state === 'playing');
 
@@ -227,14 +230,14 @@ async function main() {
   D().gainExp(999);
   s = P();
   check('进入摇签状态', s.state === 'levelup');
-  tapL(270, 300); // 点签筒
+  tapL(270, 320); // 点签筒（WX-V11）
   s = P();
   check('签筒摇动中（签文未出）', s.state === 'levelup' && s.pendingDiv === false);
   await new Promise((r) => setTimeout(r, 780));
   s = P();
   check('摇签完成，签文出现', s.pendingDiv === true, `pendingDiv=${s.pendingDiv}`);
   stepMany(54); // 等三张牌自动翻开动画播完（扇开 0.3s + 翻面 0.5s ≈ 0.8s）
-  tapL(270, 714); // 受牌入阵
+  tapL(270, 726); // 受牌入阵（兼容旧流程：未点牌直接受中牌）
   s = P();
   check('受签后回到战斗', s.state === 'playing');
 
@@ -333,7 +336,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V10' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V11' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);
