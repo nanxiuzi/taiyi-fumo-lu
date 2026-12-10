@@ -381,7 +381,7 @@ let tubeShakeT = 0;
 let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
 let lvGraceUntil = 0; // WX-V17.1：受牌后至此前不弹下一次翻牌
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V17.2';
+const BUILD_LABEL = 'WX-V17.3';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -824,11 +824,19 @@ function finishGame(win) {
   }
   save.runsPlayed = (save.runsPlayed || 0) + 1;
   let unlockMsg = '';
+  let unlockedNext = null;
   if (win && !isEndlessRun()) {
     if (!save.clearedStages.includes(activeStage.id)) save.clearedStages.push(activeStage.id);
     const idx = STAGES.findIndex((s) => s.id === activeStage.id);
     const next = STAGES[idx + 1];
-    if (next && isStageUnlocked(idx + 1)) unlockMsg = `已解锁新关卡：${next.name}`;
+    if (next && isStageUnlocked(idx + 1)) {
+      unlockMsg = `已解锁新关卡：${next.name}`;
+      unlockedNext = next;
+      // WX-V17.3：通关后自动选中下一关。
+      // 旧版从不改 selectedStage，玩家打完第一阵点「再入此阵」或回山门再拔剑，
+      // 进的还是青岚山 → 体验上就是「通关了却从第一阵重开」。
+      save.selectedStage = next.id;
+    }
   }
   persistSave();
   lastRunEarned = totalEarned;
@@ -844,7 +852,7 @@ function finishGame(win) {
     : (isEndlessRun()
       ? `道长在无尽试炼中坚守至第 ${endlessWave + 1} 波，功行圆满亦可再来。`
       : `虽败于${activeStage.bossName}之手，然道心不灭，来日再战。`);
-  resultView = { win, seal, title, text: unlockMsg ? `${baseText}\n${unlockMsg}` : baseText, totalEarned, timeText: formatTime(elapsed) };
+  resultView = { win, seal, title, text: unlockMsg ? `${baseText}\n${unlockMsg}` : baseText, totalEarned, timeText: formatTime(elapsed), nextName: unlockedNext ? unlockedNext.name : '' };
   lastRunUpgrades = newUpgradeNames();
   releaseJoystick();
   state = 'ended';
@@ -2980,6 +2988,15 @@ function stageCard(st, idx, x, y, w, h) {
   ctx.fillStyle = !unlocked ? '#7a8a86' : cleared ? '#8ef5b5' : '#ebc878';
   ctx.font = 'bold 13px serif';
   ctx.fillText(badge, x + w - 16, y + 27);
+  // 未解锁时把解锁条件写在卡上：旧版只写「未解锁」，玩家不知道该干什么
+  if (!unlocked && st.requires) {
+    const req = STAGES.find((s) => s.id === st.requires);
+    if (req) {
+      ctx.fillStyle = '#7a8a86';
+      ctx.font = '11px serif';
+      ctx.fillText(`需先镇压${req.name}`, x + w - 16, y + 44);
+    }
+  }
   ctx.restore();
   hotspots.push({ id: `stage:${st.id}`, x, y, w, h, disabled: !unlocked });
 }
@@ -3882,14 +3899,20 @@ function drawResultModal() {
       border: '#ffd479',
       size: 19,
     });
-    uiBtn('again', 150, 546, 240, 56, '再入此阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a' });
+    uiBtn('again', 150, 546, 240, 56, againLabel(rv), { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a' });
     uiBtn('resultCultivate', 150, 612, 240, 48, '功德修炼', { size: 18 });
     uiBtn('home', 150, 670, 240, 46, '返回山门', { size: 17 });
   } else {
-    uiBtn('again', 150, 490, 240, 56, '再入此阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a' });
+    uiBtn('again', 150, 490, 240, 56, againLabel(rv), { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a' });
     uiBtn('resultCultivate', 150, 556, 240, 50, '功德修炼', { size: 19 });
     uiBtn('home', 150, 708, 240, 46, '返回山门', { size: 17 });
   }
+}
+
+// WX-V17.3：通关解锁后按钮文案要换 —— 否则「再入此阵」会让玩家以为要重打刚打完的关
+function againLabel(rv) {
+  if (rv && rv.nextName) return `前往${rv.nextName}`;
+  return '再入此阵';
 }
 
 function drawBuildDiag() {
@@ -4201,6 +4224,9 @@ function resetRun() {
     interval: 0.42,
     cool: 0,
     count: 1,
+    // WX-V17.3：三清符计数也必须在开局清零，否则上一局攒的会漏进下一局
+    // （它只是记录层数用于技能栏与超武解锁判定，漏过来会让新局一开始就带三清符）
+    sanqing: 0,
     lightning: 0,
     fireRain: 0,
     bagua: 0,
@@ -4442,6 +4468,10 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     })(),
   }),
   debug: {
+    finishGame,
+    get resultView() { return resultView; },
+    hotspotList: () => hotspots.map((h) => ({ id: h.id, x: h.x, y: h.y, w: h.w, h: h.h })),
+    get activeStage() { return activeStage; },
     resetRun,
     gainExp,
     damagePlayer,

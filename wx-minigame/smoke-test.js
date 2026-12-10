@@ -378,9 +378,12 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V17.2' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V17.3' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log('\n== 13. WX-V17.2 顶部安全区与底部技能栏 ==');
+  // 用干净的局查底栏：长跑后玩家可能已捡到法门，直接用长跑快照会变成 flaky 断言
+  D().resetRun();
+  s = P();
   // 顶部：HUD 必须让开状态栏与胶囊，否则真机上看不到「功德/气血」
   check('HUD 避开状态栏与胶囊', s.hudTop >= 78, `hudTop=${s.hudTop}（胶囊逻辑下沿 77.5）`);
   check('HUD 右侧避开胶囊', s.hudRight <= 406, `hudRight=${s.hudRight}（胶囊逻辑左缘 409.8）`);
@@ -400,6 +403,25 @@ async function main() {
   D().player.invuln = 1.0;
   s = P();
   check('增益栏显示无敌倒计时', s.bottomBar.buffs >= 1, `buffs=${s.bottomBar.buffs}`);
+
+  console.log('\n== 14. WX-V17.3 通关后进度推进 ==');
+  // 根因回归：finishGame(win) 从不改 selectedStage，玩家打完第一阵回山门再拔剑还是青岚山。
+  D().resetRun();
+  const stageBefore = P().stage;
+  D().save.clearedStages = [];
+  D().save.selectedStage = 'qinglan';
+  D().resetRun();
+  check('首局进入青岚山', P().stage === 'qinglan' && P().stageIndex === 0, `stage=${P().stage}`);
+  D().finishGame(true);
+  const s3 = P();
+  check('通关后标记已镇压', D().save.clearedStages.includes('qinglan'), JSON.stringify(D().save.clearedStages));
+  check('通关后自动选中下一关', D().save.selectedStage === 'yizhuang', `selected=${D().save.selectedStage}`);
+  check('结算面板带下一关名', Boolean(D().resultView && D().resultView.nextName === '乱葬义庄'), JSON.stringify(D().resultView && D().resultView.nextName));
+  D().handleAction('again');
+  const s4 = P();
+  check('再入此阵进的是下一关', s4.state === 'playing' && s4.stageIndex === 1, `state=${s4.state} stage=${s4.stage} idx=${s4.stageIndex}`);
+  check('第二关已解锁', D().save.clearedStages.includes('qinglan'));
+  void stageBefore;
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);

@@ -75,6 +75,58 @@
       }
     }, 1200);
   }
+  // 开发辅助：#hits 每秒打印当前帧热区（逻辑坐标），用于核对点击位置
+  if (location.hash.includes('hits')) {
+    setInterval(() => {
+      const P = window.__OHMYGAME_PLAYTEST__;
+      if (!P || !P.debug || !P.debug.hotspotList) return;
+      const list = P.debug.hotspotList();
+      const s = P.snapshot();
+      console.log(`HITS state=${s.state} ui=${s.uiScreen} n=${list.length} ` + list.map((h) => `${h.id}@${Math.round(h.x)},${Math.round(h.y)},${Math.round(h.w)}x${Math.round(h.h)}`).join(' | '));
+    }, 1000);
+  }
+  // 开发辅助：#wintest 自动跑「通关→解锁→再战」全链路并打印每一步快照（仅预览壳，不入包）
+  if (location.hash.includes('wintest')) {
+    let step = 0;
+    const t = setInterval(() => {
+      const P = window.__OHMYGAME_PLAYTEST__;
+      if (!P || !P.debug || !P.debug.finishGame) return;
+      const d = P.debug;
+      const s = P.snapshot();
+      if (step === 0 && s.state === 'playing' && s.elapsed >= 0.5) {
+        step = 1;
+        d.finishGame(true);
+        const s2 = P.snapshot();
+        console.log(`WINTEST A 通关前 stage=${s.stage} cleared=${JSON.stringify(d.save.clearedStages)} selected=${d.save.selectedStage} → 通关后 state=${s2.state} cleared=${JSON.stringify(d.save.clearedStages)} selected=${d.save.selectedStage}`);
+      } else if (step === 1 && s.state === 'ended') {
+        step = 2;
+        // 模拟点「前往X」/「再入此阵」：先看此刻 selectedStage 已经指向哪一关
+        d.handleAction('again');
+        const s3 = P.snapshot();
+        console.log(`WINTEST B 再入后 state=${s3.state} stage=${s3.stage} idx=${s3.stageIndex} selected=${d.save.selectedStage}`);
+      } else if (step === 2 && s.state === 'playing' && s.elapsed >= 0.5) {
+        step = 3;
+        console.log(`WINTEST C 确认第二局 stage=${s.stage} idx=${s.stageIndex} (期望 yizhuang/1)`);
+        clearInterval(t);
+      }
+    }, 250);
+  }
+  // 开发辅助：#autowin 进入战斗后 1.5s 自动触发一次「通关」，用于验证
+  // 通关→解锁下一关→再入此阵的目标关卡是否正确（仅预览壳，不入包）
+  if (location.hash.includes('autowin')) {
+    let fired = false;
+    const t = setInterval(() => {
+      const P = window.__OHMYGAME_PLAYTEST__;
+      if (!P || !P.debug || !P.debug.finishGame) return;
+      const s = P.snapshot();
+      if (!fired && s.state === 'playing' && s.elapsed >= 1) {
+        fired = true;
+        clearInterval(t);
+        P.debug.finishGame(true);
+        console.log(`AUTOWIN from=${s.stage} idx=${s.stageIndex}`);
+      }
+    }, 250);
+  }
   // 像素探针：#probe 对关键逻辑坐标采样颜色（等比缩放：逻辑→设备 = x*scale*dpr, y*scale*dpr，scale=sw/540）
   if (location.hash.includes('probe')) {
     // 弹窗居中偏移：与游戏内 MODAL_DY=(effH-860)/2 同公式（等比缩放，effH=round(sh/scale)）

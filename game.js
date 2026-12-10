@@ -1424,6 +1424,8 @@ const upgrades = [
         const curIdx = STAGES.findIndex((s) => s.id === activeStage.id);
         if (curIdx >= 0 && curIdx + 1 < STAGES.length) {
           unlockedMsg = ` 已解锁新关卡「${STAGES[curIdx + 1].name}」！`;
+          // WX-V17.3：与 wx 端一致——通关后自动选中下一关，否则玩家再开还是同一关
+          save.selectedStage = STAGES[curIdx + 1].id;
         }
       }
       playSfx('levelup', 880, 0.2);
