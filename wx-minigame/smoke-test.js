@@ -245,6 +245,10 @@ async function main() {
   D().damagePlayer(99999);
   s = P();
   check('再次濒死直接结算（无第二次复活）', s.state === 'ended');
+  // 回归：结算状态下受击震动必须能衰减（曾在 ended 后永久死震）
+  D().shake = 14;
+  stepMany(90);
+  check('结算震动自动衰减清零', D().shake === 0, `shake=${D().shake}`);
   const meritBefore = s.meritPool;
   const earned = s.score;
   tapL(270, 498); // 双倍功德

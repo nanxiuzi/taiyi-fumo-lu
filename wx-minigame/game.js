@@ -909,11 +909,12 @@ let comboPeak = 0;
 // 6. 主更新（与 web 版 update 逻辑一致：大世界 + 技能 + Boss 妖术）
 // =========================================================
 function update(dt) {
+  // 受击震动全状态衰减：Boss 镇压瞬间 state 已切 ended，若只在 playing 衰减会永久死震
+  if (shake > 0) shake = Math.max(0, shake - 28 * dt);
   if (state !== 'playing') return;
 
   const prevTime = elapsed;
   elapsed += dt;
-  if (shake > 0) shake = Math.max(0, shake - 28 * dt);
   if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
 
   if (comboTimer > 0) {
@@ -3268,6 +3269,7 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     nanFixes,
     joystick: { active: joystick.touchId !== null, vec: { x: joystick.vec.x, y: joystick.vec.y } },
     pendingDiv: Boolean(pendingDivination),
+    shake: Math.round(shake * 10) / 10,
   }),
   debug: {
     resetRun,
@@ -3281,6 +3283,8 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     player,
     enemies,
     save,
+    get shake() { return shake; },
+    set shake(v) { shake = v; },
   },
 };
 
