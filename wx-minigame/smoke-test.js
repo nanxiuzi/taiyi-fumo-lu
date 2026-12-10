@@ -179,8 +179,9 @@ async function main() {
   tapL(270, 543); // 拔剑入阵（WX-V13 上移至 (120,512,300,62)）
   s = P();
   check('进入战斗', s.state === 'playing');
-  stepMany(120);
-  s = P();
+  // 用有界等待而非固定步数：刷怪间隔随机，120 步（约 2s）偶尔会卡在两次刷怪之间，
+  // 造成偶发 FAIL（实际首波 spawnClock=0.6 已过，属于测试本身的 flakiness）
+  { let waited = 0; while (s.enemies === 0 && waited < 600) { handle.step(16.7); waited++; if (waited % 60 === 0) s = P(); } s = P(); }
   check('刷怪进行中', s.enemies > 0, `enemies=${s.enemies}`);
   // 自动射击有随机性（敌人需进射程）：有界等待最多 6 秒
   let fired = s.shots > 0;
