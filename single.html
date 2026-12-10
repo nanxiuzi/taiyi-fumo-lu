@@ -146,6 +146,8 @@
             </div>
           </div>
 
+          <p id="furnaceLine" class="furnace-line">八卦炉 · 本局基础法门尚未精进</p>
+
           <div class="btn-row">
             <button id="startBtn" class="primary-btn" type="button">拔剑入阵</button>
             <div class="btn-split">
@@ -345,7 +347,7 @@
       <div class="hp-panel">
         <div class="hp-head">
           <span class="hp-label">道体气血</span>
-          <strong class="hp-num"><span id="hp">100</span> / <span id="maxHp">100</span></strong>
+          <strong class="hp-num"><span id="hp">100</span> / <span id="maxHp">100</span><span id="critTag" class="crit-tag hide"></span></strong>
         </div>
         <div class="hp-track"><div id="hpFill" class="hp-fill"></div></div>
       </div>
@@ -361,6 +363,17 @@
 
   <script type="module" src="platform.js?v=3"></script>
   <script>
+// 导错目录守卫：微信小游戏没有 DOM，本文件是【网页版】入口。
+// 若在微信开发者工具里直接导入了仓库根目录，会在这里给出明确指引而不是 document 报错。
+if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
+  throw new Error(
+    '微信小游戏请勿导入仓库根目录！\n' +
+    '正确做法：先在项目根执行 npm run build:wx，\n' +
+    '然后在微信开发者工具【导入项目】中选择 dist-wx/ 目录。\n' +
+    '（根目录是网页版入口，wx-minigame/ 是小程序源码，dist-wx/ 是可直接导入的构建产物）'
+  );
+}
+
 // 启动诊断：任何未捕获错误都直接画到画布/页面上，便于真机与受限环境排查
 window.__taiyiBoot = { ok: false, errs: [] };
 window.__taiyiShowError = function (msg) {
@@ -584,6 +597,7 @@ window.addEventListener('unhandledrejection', (e) => {
       selectedStage: 'qinglan',
       talents: { attack: 0, hp: 0, speed: 0, crit: 0 },
       endlessBest: 0,
+      runsPlayed: 0,
     };
     try {
       const raw = localStorage.getItem(SAVE_KEY);
@@ -593,6 +607,7 @@ window.addEventListener('unhandledrejection', (e) => {
         endlessBest: Math.max(0, Number(parsed.endlessBest) || 0),
         merit: Math.max(0, Number(parsed.merit) || 0),
         bestScore: Math.max(legacyBest, Number(parsed.bestScore) || 0),
+        runsPlayed: Math.max(0, Math.floor(Number(parsed.runsPlayed) || 0)),
         clearedStages: Array.isArray(parsed.clearedStages) ? parsed.clearedStages : [],
         selectedStage: STAGES.some((s) => s.id === parsed.selectedStage) ? parsed.selectedStage : 'qinglan',
         talents: {
@@ -610,8 +625,11 @@ window.addEventListener('unhandledrejection', (e) => {
   let save = loadSave();
 
   function persistSave() {
+    // runsPlayed 只用于新手期判定，不落盘（老档兼容）
+    const persistData = Object.assign({}, save);
+    delete persistData.runsPlayed;
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+      localStorage.setItem(SAVE_KEY, JSON.stringify(persistData));
       localStorage.setItem(LEGACY_KEY, String(save.bestScore));
     } catch (_) {}
     if (window.TaiyiPlatform && typeof window.TaiyiPlatform.saveCloudSave === 'function') {
@@ -706,7 +724,7 @@ window.addEventListener('unhandledrejection', (e) => {
   // 精灵贴图加载诊断：贴图未全部就绪时在右上角给出可见计数（真机/受限环境排查用）
   let nanFixes = 0;
   // 代码版本角标：用户一眼确认运行的是新代码（对抗陈旧缓存的终极诊断；升版时同步改此处与 index.html 的 ?v=）
-  const BUILD_TAG = 'V4';
+  const BUILD_TAG = 'V5';
   function drawSpriteDiag() {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -894,8 +912,8 @@ window.addEventListener('unhandledrejection', (e) => {
     moving: false,
     walkAnim: 0,
     speed: 215,
-    damage: 22,
-    interval: 0.56,
+    damage: 26, // WX-V17
+    interval: 0.62, // WX-V17
     cool: 0,
     count: 1,
     spread: 0.16,
@@ -925,6 +943,7 @@ window.addEventListener('unhandledrejection', (e) => {
   let floatTexts = [];
   let lightningFx = [];
   let skillFx = [];
+let hitFx = []; // 攻击特效命中火花（十字星）
   let wisps = Array.from({ length: 46 }, () => ({
     x: rand(0, WORLD_W),
     y: rand(0, WORLD_H),
@@ -933,8 +952,19 @@ window.addEventListener('unhandledrejection', (e) => {
     phase: rand(0, Math.PI * 2),
   }));
 
-  const upgrades = [
-    { id: 'wulei', name: '五雷散', tag: '弹道', desc: '每次多发 2 枚雷符，伤害 +3', glyph: '雷', apply: () => { player.count += 2; player.damage += 3; } },
+  // WX-V17：符箓数上限（超出部分转化为伤害）
+const COUNT_CAP = 12;
+function grantCount(n) {
+  const room = Math.max(0, COUNT_CAP - player.count);
+  const add = Math.min(n, room);
+  player.count += add;
+  const overflow = n - add;
+  if (overflow > 0) player.damage += overflow * 3;
+  return add;
+}
+
+const upgrades = [
+    { id: 'wulei', name: '五雷散', tag: '弹道', desc: '每次多发 2 枚雷符，伤害 +3', glyph: '雷', apply: () => { grantCount(2); player.damage += 3; } },
     { id: 'blade', name: '剑气回环', tag: '剑修', desc: '获得 2 柄环绕飞剑自动斩妖', glyph: '剑', apply: () => { player.blade += 2; } },
     { id: 'lightning', name: '掌心雷', tag: '雷法', desc: '每 5 秒降下天雷轰击全场', glyph: '电', apply: () => { player.lightning += 1; } },
     { id: 'fireRain', name: '火符雨', tag: '火法', desc: '每 4 秒召唤爆裂火符轰炸', glyph: '火', apply: () => { player.fireRain += 1; } },
@@ -1035,6 +1065,11 @@ window.addEventListener('unhandledrejection', (e) => {
   // 6. 界面渲染：关卡选择 & 功德修炼弹窗
   // =========================================================
   function renderStagePicker() {
+    const uNames = lastRunUpgrades.length
+      ? `八卦炉 · ${lastRunUpgrades.join('／')}`
+      : '八卦炉 · 本局基础法门尚未精进';
+    const furnace = $('#furnaceLine');
+    if (furnace) furnace.textContent = uNames;
     activeStage = getCurrentStage();
     $('#stageSubtitle').textContent = activeStage.subtitle;
     $('#stageDesc').textContent = activeStage.desc;
@@ -1169,6 +1204,20 @@ window.addEventListener('unhandledrejection', (e) => {
     $('#hp').textContent = curHp;
     $('#maxHp').textContent = maxHp;
     $('#hpFill').style.width = `${hpPct}%`;
+    const hpFillEl = $('#hpFill');
+    if (hpFillEl) {
+      hpFillEl.classList.toggle('hp-low', hpPct <= 30);
+      hpFillEl.classList.toggle('hp-mid', hpPct > 30 && hpPct <= 60);
+    }
+    const critTag = $('#critTag');
+    if (critTag) {
+      if (player.crit > 0.09) {
+        critTag.textContent = `暴击 ${Math.round(player.crit * 100)}%`;
+        critTag.classList.remove('hide');
+      } else {
+        critTag.classList.add('hide');
+      }
+    }
     $('#xp').style.width = `${clamp((exp / expNeed) * 100, 0, 100)}%`;
     $('#wave').textContent = isEndlessRun()
       ? `无尽 · 第 ${endlessWave + 1} 波`
@@ -1191,6 +1240,8 @@ window.addEventListener('unhandledrejection', (e) => {
     decorSeedTick += 1;
     activeStage = getCurrentStage();
     $('#stageSubtitle').textContent = activeStage.subtitle;
+    pendingUpgradeStack = [];
+    lastRunUpgrades = [];
 
     const bonusAtk = (save.talents.attack || 0) * 6;
     const bonusHp = (save.talents.hp || 0) * 25;
@@ -1204,8 +1255,8 @@ window.addEventListener('unhandledrejection', (e) => {
       moving: false,
       walkAnim: 0,
       speed: 215 + bonusSpd,
-      damage: 22 + bonusAtk,
-      interval: 0.56,
+      damage: 26 + bonusAtk, // WX-V17：单发伤害 22→26
+      interval: 0.62, // WX-V17：攻速微降
       cool: 0,
       count: 1,
       spread: 0.16,
@@ -1231,7 +1282,7 @@ window.addEventListener('unhandledrejection', (e) => {
     score = 0;
     level = 1;
     exp = 0;
-    expNeed = 7;
+    expNeed = isNewbieRun() ? 5 : 7;
     shake = 0;
     bossSpawned = false;
     hasMoved = false;
@@ -1239,7 +1290,7 @@ window.addEventListener('unhandledrejection', (e) => {
     endlessWaveClock = 0;
     endlessBossClock = 30;
     endlessBestScore = 0;
-    spawnAccel = 1;
+    spawnAccel = isNewbieRun() ? 0.7 : 1;
     warnings = [];
     warnPeak = 0;
     sceneryFx = [];
@@ -1282,6 +1333,29 @@ window.addEventListener('unhandledrejection', (e) => {
   function addFloatText(x, y, text, color, size = 15, life = 0.65) {
     if (floatTexts.length > 42) floatTexts.shift();
     floatTexts.push({ x, y, text, color, size, life, maxLife: life });
+  }
+
+  // —— 基础法门（抽签/宝匣所得）：结算后主页八卦炉展示 ——
+  let pendingUpgradeStack = [];
+  let lastRunUpgrades = [];
+
+  function recordUpgrade(u) {
+    const st = pendingUpgradeStack.find((s) => s.u === u);
+    if (st) st.n += 1;
+    else pendingUpgradeStack.push({ u, n: 1 });
+  }
+
+  function newUpgradeNames() {
+    const names = [];
+    const seen = new Set();
+    for (const st of pendingUpgradeStack) {
+      const label = st.n > 1 ? `${st.u.name}×${st.n}` : st.u.name;
+      if (!seen.has(label)) {
+        seen.add(label);
+        names.push(label);
+      }
+    }
+    return names;
   }
 
   function showComboBanner(text) {
@@ -1410,6 +1484,28 @@ window.addEventListener('unhandledrejection', (e) => {
     }
   }
 
+  // 攻击特效：弹道施法粒子（尾焰，暴击金色，短命衰减）
+  function shotTrailBurst(x, y, crit) {
+    if (particles.length >= 140) return;
+    const ang = rand(0, Math.PI * 2);
+    const spd = rand(8, 34);
+    particles.push({
+      x: x + rand(-2, 2),
+      y: y + rand(-2, 2),
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - 12,
+      r: rand(1.4, 2.8),
+      color: crit ? '#ffe48f' : rand(0, 1) < 0.6 ? '#ff9d5c' : '#ffd27a',
+      life: rand(0.14, 0.26),
+    });
+  }
+
+  // 攻击特效：命中火花（十字星，暴击更大更金）
+  function hitSpark(x, y, crit) {
+    if (hitFx.length >= 46) return;
+    hitFx.push({ x, y, life: crit ? 0.24 : 0.16, max: crit ? 0.24 : 0.16, crit: Boolean(crit) });
+  }
+
   // =========================================================
   // 八卦灵签：升级改为摇签仪式（签文决定新获得的技能/buff）
   // =========================================================
@@ -1423,14 +1519,15 @@ window.addEventListener('unhandledrejection', (e) => {
 
   function drawDivination() {
     const readyEvo = EVO_UPGRADES.find((e) => e.canUnlock());
-    if (readyEvo && Math.random() < 0.14) {
+    if (readyEvo && Math.random() < 0.06) {
       return { u: readyEvo, grade: '上上' };
     }
     const pool = [...upgrades].sort(() => Math.random() - 0.5);
     if (!pool.length) return { merit: 45, grade: '中平' };
     const u = pool[0];
+    // WX-V16 同步：下调高品级概率（上上 6% / 上吉 22% / 中吉 30% / 中平 42%）
     const r = Math.random();
-    const grade = r < 0.09 ? '上上' : r < 0.28 ? '上吉' : r < 0.55 ? '中吉' : '中平';
+    const grade = r < 0.06 ? '上上' : r < 0.28 ? '上吉' : r < 0.58 ? '中吉' : '中平';
     return { u, grade, merit: grade === '中平' ? 45 : 0 };
   }
 
@@ -1488,6 +1585,7 @@ window.addEventListener('unhandledrejection', (e) => {
     const d = pendingDivination;
     pendingDivination = null;
     if (d.u) {
+      recordUpgrade(d.u);
       d.u.apply();
       if (d.grade === '上上' && !d.u.evo) d.u.apply(); // 上上签：效果双倍
     }
@@ -1541,6 +1639,7 @@ window.addEventListener('unhandledrejection', (e) => {
       const r = Math.random();
       const grade = r < 0.1 ? '上上' : r < 0.35 ? '上吉' : '中吉';
       pick.apply();
+      recordUpgrade(pick);
       if (grade === '上上' && !pick.evo) pick.apply(); // 上上签：效果双倍
       granted.push({ u: pick, grade });
     }
@@ -1578,11 +1677,17 @@ window.addEventListener('unhandledrejection', (e) => {
     playSfx('levelup', 920, 0.22);
   }
 
+  // P0-2 新手保护（DEC-20261210-001 accepted）：前 3 局放宽 expNeed 曲线并调缓首波妖潮
+  function isNewbieRun() {
+    return (save.runsPlayed || 0) < 3;
+  }
+
   function gainExp(amount) {
     exp += amount;
     if (exp >= expNeed && state === 'playing') {
       exp -= expNeed;
-      expNeed = Math.ceil(expNeed * 1.32);
+      if (isNewbieRun()) expNeed = Math.max(4, Math.ceil(expNeed * 1.12));
+      else expNeed = Math.ceil(expNeed * 1.32);
       level += 1;
       showChoices();
     }
@@ -1674,7 +1779,9 @@ window.addEventListener('unhandledrejection', (e) => {
       }
       playSfx('levelup', 880, 0.2);
     }
+    save.runsPlayed = (save.runsPlayed || 0) + 1;
     persistSave();
+    lastRunUpgrades = newUpgradeNames();
 
     $('#resultSeal').textContent = win ? '镇' : '陨';
     $('#resultTitle').textContent = win ? '伏魔成功' : isEndless ? '无尽败退' : '道心受创';
@@ -1807,7 +1914,7 @@ window.addEventListener('unhandledrejection', (e) => {
   function damagePlayer(amount) {
     if (player.invuln > 0) return;
     player.hp -= amount;
-    player.invuln = 0.45;
+    player.invuln = 0.55; // WX-V17：受击无敌延长
     shake = 6;
     burst(player.x, player.y, '#d95a44', 8);
     tone(180, 0.1, 'sawtooth', 0.045);
@@ -1825,11 +1932,12 @@ window.addEventListener('unhandledrejection', (e) => {
   }
 
   function update(dt) {
+    // 受击震动全状态衰减：Boss 镇压瞬间 state 已切 ended，若只在 playing 衰减会永久死震
+    if (shake > 0) shake = Math.max(0, shake - 28 * dt);
     if (state !== 'playing') return;
 
     const prevTime = elapsed;
     elapsed += dt;
-    if (shake > 0) shake = Math.max(0, shake - 28 * dt);
     if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
 
     if (comboTimer > 0) {
@@ -1920,7 +2028,8 @@ window.addEventListener('unhandledrejection', (e) => {
     // 刷怪逻辑（按关卡难度与波次权重）
     spawnClock -= dt;
     if (spawnClock <= 0) {
-      const baseRate = Math.max(0.28, (1.05 - elapsed * 0.008) / Math.sqrt(activeStage.difficulty));
+      let baseRate = Math.max(0.28, (1.05 - elapsed * 0.008) / Math.sqrt(activeStage.difficulty));
+      if (isNewbieRun()) baseRate *= 1.4; // 新手期妖潮密度下调 30%
       spawnClock = Math.max(0.16, baseRate / spawnAccel);
       const r = Math.random();
       if (elapsed > 20 && r < activeStage.spawnWeights.guard) spawnEnemy('guard');
@@ -2087,11 +2196,13 @@ window.addEventListener('unhandledrejection', (e) => {
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.life -= dt;
+      shotTrailBurst(s.x, s.y, s.crit);
       for (const e of enemies) {
         if (e.hp > 0 && Math.hypot(s.x - e.x, s.y - e.y) < e.r + s.r) {
           e.hp -= s.damage;
           e.hit = 0.12;
           s.life = 0;
+          hitSpark(s.x, s.y, s.crit);
           knockbackEnemy(e, s.x - s.vx * 0.05, s.y - s.vy * 0.05, s.crit ? 14 : 7);
           burst(s.x, s.y, s.crit ? '#fff0a8' : '#e89d6b', s.crit ? 8 : 3);
           if (s.crit) {
@@ -2180,7 +2291,7 @@ window.addEventListener('unhandledrejection', (e) => {
       }
 
       if (Math.hypot(e.x - player.x, e.y - player.y) < e.r + player.r - 2) {
-        damagePlayer(e.kind === 'boss' ? 18 : 10);
+        damagePlayer(e.kind === 'boss' ? 15 : 8); // WX-V17：接触伤害下调
         if (state !== 'playing') return;
       }
     }
@@ -2240,6 +2351,9 @@ window.addEventListener('unhandledrejection', (e) => {
 
     skillFx.forEach((f) => { f.life -= dt; });
     skillFx = skillFx.filter((f) => f.life > 0);
+
+    hitFx.forEach((f) => { f.life -= dt; });
+    hitFx = hitFx.filter((f) => f.life > 0);
 
     floatTexts.forEach((t) => { t.y -= 28 * dt; t.life -= dt; });
     floatTexts = floatTexts.filter((t) => t.life > 0);
@@ -2819,16 +2933,17 @@ window.addEventListener('unhandledrejection', (e) => {
 
   function render() {
     ctx.save();
-    if (shake > 0) {
-      ctx.translate(rand(-shake, shake), rand(-shake, shake));
-    }
 
     // 大世界镜头：按镜头平移绘制战场（背景/地形/飘字全在同一世界坐标系）
+    // 受击震动只作用于战场层，不牵连 HUD/弹窗
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, W, H);
     ctx.clip();
     ctx.translate(-camX.v, -camY.v);
+    if (shake > 0) {
+      ctx.translate(rand(-shake, shake), rand(-shake, shake));
+    }
     drawBackground();
     drawWarnings();
     drawDrops();
