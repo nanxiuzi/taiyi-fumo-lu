@@ -371,7 +371,7 @@ let hintTimer = 7;
 let tubeShakeT = 0;
 let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V13';
+const BUILD_LABEL = 'WX-V14';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -2539,12 +2539,20 @@ function stageCard(st, idx, x, y, w, h) {
   const active = st.id === activeStage.id;
   ctx.save();
   ctx.globalAlpha = unlocked ? 1 : 0.55;
+  // 选中关卡：金色呼吸辉光
+  if (active) {
+    const pulse = 0.35 + 0.25 * Math.sin(uiClock * 2.2);
+    ctx.shadowColor = `rgba(235,200,120,${pulse.toFixed(3)})`;
+    ctx.shadowBlur = 16;
+  }
   ctx.fillStyle = active ? 'rgba(27, 52, 58, 0.95)' : 'rgba(13, 26, 32, 0.88)';
   rr(x, y, w, h, 14);
   ctx.fill();
   ctx.strokeStyle = active ? '#ebc878' : 'rgba(235, 200, 120, 0.35)';
   ctx.lineWidth = active ? 2 : 1.2;
   ctx.stroke();
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
 
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#f3ead6';
@@ -2564,16 +2572,183 @@ function stageCard(st, idx, x, y, w, h) {
   hotspots.push({ id: `stage:${st.id}`, x, y, w, h, disabled: !unlocked });
 }
 
+// 山门夜景背景（纯程序绘制，不占用额外包体）
+const HOME_FIRES = [
+  [86, 210, 0.0, 2.4], [148, 640, 1.7, 1.8], [212, 420, 3.1, 2.0],
+  [318, 760, 0.9, 2.2], [372, 300, 2.4, 1.6], [432, 690, 4.0, 2.3],
+  [486, 480, 5.2, 1.9], [64, 830, 2.8, 2.1], [268, 150, 4.6, 1.7],
+  [498, 860, 1.3, 2.0],
+];
+const HOME_TALISMAN = [
+  [120, 120, 0.0], [300, 420, 1.9], [452, 240, 3.4], [200, 700, 4.8], [520, 560, 2.6],
+];
+
+function drawHomeBackdrop() {
+  const H = vpH();
+  // 夜空渐变
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#0e2029');
+  sky.addColorStop(0.5, '#081319');
+  sky.addColorStop(1, '#04090d');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+
+  // 玄月与月晕
+  const mx = W * 0.86;
+  const my = H * 0.11;
+  const halo = ctx.createRadialGradient(mx, my, 6, mx, my, 200);
+  halo.addColorStop(0, 'rgba(240,222,180,0.30)');
+  halo.addColorStop(0.35, 'rgba(220,190,140,0.10)');
+  halo.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(mx, my, 200, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(238,225,196,0.92)';
+  ctx.beginPath();
+  ctx.arc(mx, my, 38, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(198,182,150,0.30)';
+  ctx.beginPath();
+  ctx.arc(mx + 11, my - 9, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(mx - 13, my + 13, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 三层远山剪影（由远及近）
+  const layers = [
+    { base: H * 0.46, amp: 42, freq: 0.9, color: '#0f2430' },
+    { base: H * 0.58, amp: 56, freq: 0.62, color: '#0a1a23' },
+    { base: H * 0.70, amp: 70, freq: 0.45, color: '#050e14' },
+  ];
+  layers.forEach((L, li) => {
+    ctx.fillStyle = L.color;
+    ctx.beginPath();
+    ctx.moveTo(-40, H);
+    for (let x = -40; x <= W + 40; x += 18) {
+      const n = Math.sin(x * 0.017 * L.freq + li * 2.1) * 0.6 + Math.sin(x * 0.041 * L.freq + li) * 0.4;
+      ctx.lineTo(x, L.base - n * L.amp);
+    }
+    ctx.lineTo(W + 40, H);
+    ctx.closePath();
+    ctx.fill();
+  });
+
+  // 山腰流雾（缓慢横向漂移）
+  ctx.save();
+  for (let b = 0; b < 3; b++) {
+    const fy = H * (0.46 + b * 0.09);
+    const off = (uiClock * (7 + b * 4)) % 240;
+    ctx.globalAlpha = 0.07 - b * 0.012;
+    ctx.fillStyle = '#cfe6d8';
+    for (let i = -2; i < 5; i++) {
+      const fx = i * 240 - off + (b % 2 ? 120 : 0);
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, 120, 13 + b * 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // 山门牌坊剪影（底部中央）+ 两侧小塔
+  ctx.fillStyle = '#03080b';
+  const gateBase = H * 0.80;
+  const gw = 104;
+  ctx.fillRect(W / 2 - gw, gateBase, gw * 2, 7); // 顶部横枋
+  ctx.fillRect(W / 2 - gw + 10, gateBase + 7, gw * 2 - 20, 5); // 第二横枋
+  ctx.fillRect(W / 2 - gw + 18, gateBase + 12, 12, H - gateBase); // 左立柱
+  ctx.fillRect(W / 2 + gw - 30, gateBase + 12, 12, H - gateBase); // 右立柱
+  ctx.fillRect(W / 2 - 26, gateBase + 12, 52, 8); // 门楣
+  ctx.fillStyle = '#020608';
+  [64, W - 64].forEach((px) => {
+    ctx.beginPath();
+    ctx.moveTo(px - 26, H);
+    ctx.lineTo(px - 16, H * 0.80);
+    ctx.lineTo(px, H * 0.76);
+    ctx.lineTo(px + 16, H * 0.80);
+    ctx.lineTo(px + 26, H);
+    ctx.closePath();
+    ctx.fill();
+  });
+
+  // 萤火
+  HOME_FIRES.forEach((f) => {
+    const x = f[0] + Math.sin(uiClock * 0.8 + f[2]) * 12;
+    const y = ((f[1] - uiClock * 11) % (H + 60) + H + 60) % (H + 60) - 30;
+    const a = 0.25 + 0.5 * Math.abs(Math.sin(uiClock * 1.6 + f[2]));
+    ctx.globalAlpha = a * 0.8;
+    ctx.fillStyle = '#a8e6c0';
+    ctx.beginPath();
+    ctx.arc(x, y, f[3], 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = a * 0.22;
+    ctx.beginPath();
+    ctx.arc(x, y, f[3] * 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  // 飘落符纸
+  HOME_TALISMAN.forEach((t) => {
+    const y = ((t[1] + uiClock * 17) % (H + 80)) - 40;
+    const x = t[0] + Math.sin(uiClock * 0.6 + t[2]) * 26;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.sin(uiClock * 0.9 + t[2]) * 0.5);
+    ctx.globalAlpha = 0.14;
+    ctx.fillStyle = '#f0e2bd';
+    ctx.fillRect(-6, -14, 12, 28);
+    ctx.globalAlpha = 0.22;
+    ctx.strokeStyle = '#8a2f22';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(0, 8);
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // 底部渐隐，与下方内容衔接
+  const fade = ctx.createLinearGradient(0, H - 110, 0, H);
+  fade.addColorStop(0, 'rgba(4,9,13,0)');
+  fade.addColorStop(1, 'rgba(3,6,9,0.72)');
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, H - 110, W, 110);
+}
+
 function drawStartHome() {
   drawOverlay(0.66);
+  drawHomeBackdrop();
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#f3ead6';
-  ctx.font = 'bold 46px serif';
   ctx.textAlign = 'center';
+  // 主标题：暗影 + 金边描边
+  ctx.font = 'bold 46px serif';
+  ctx.shadowColor = 'rgba(0,0,0,0.75)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 4;
+  ctx.fillStyle = '#f7efdc';
   ctx.fillText('桃木剑下', W / 2, 158); // 备案名，与微信主体名称一致
+  ctx.shadowColor = 'rgba(235,200,120,0.85)';
+  ctx.shadowBlur = 6;
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(235,200,120,0.55)';
+  ctx.strokeText('桃木剑下', W / 2, 158);
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  // 副题：两侧装饰短横线
   ctx.fillStyle = '#ebc878';
   ctx.font = '16px serif';
   ctx.fillText('太乙伏魔录 · 青岚守夜', W / 2, 194);
+  ctx.strokeStyle = 'rgba(235,200,120,0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - 150, 189);
+  ctx.lineTo(W / 2 - 116, 189);
+  ctx.moveTo(W / 2 + 116, 189);
+  ctx.lineTo(W / 2 + 150, 189);
+  ctx.stroke();
 
   activeStage = getCurrentStage();
   ctx.fillStyle = '#b8c4c0';

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * wx 版无头冒烟测试：不依赖微信开发者工具。
  * 用 wx API 桩 + Proxy Canvas 2D 上下文加载 wx-minigame/game.js，
  * 驱动完整流程（选关 / 修炼 / 摇签 / 受签 / 宝匣 / 复活 / 双倍 / 无尽 / 暂停 / NaN 防火墙）。
@@ -336,7 +336,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V13' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V14' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);
