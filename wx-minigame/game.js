@@ -11,7 +11,8 @@
 const wxAdapter = require('./wx-adapter');
 
 const W = 540;
-const H = 860;
+const H = 860; // 基准逻辑高；真机实际逻辑高按屏幕比例动态伸缩，渲染层一律用 vpH()
+function vpH() { return vh0; }
 const WORLD_W = 1620;
 const WORLD_H = 2160;
 const SAVE_KEY = 'taiyi_wx_save_v2';
@@ -27,6 +28,8 @@ function formatTime(sec) {
 }
 
 const vp = wxAdapter.createViewport(W, H);
+// 等比视口实际逻辑高（等比缩放：宽对齐 540，高度随屏幕比例伸缩）
+const vh0 = Math.round((vp.logicalH || H) * 1000) / 1000;
 const ctx = vp.ctx;
 
 // 代码版本角标：真机上一眼确认运行代码版本（wx 端独立计数）
@@ -357,7 +360,7 @@ let hintTimer = 7;
 let tubeShakeT = 0;
 let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V8';
+const BUILD_LABEL = 'WX-V9';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -514,12 +517,12 @@ function generateDecor() {
 
 function resetCamera() {
   camX.v = clamp(player.x - W / 2, 0, WORLD_W - W);
-  camY.v = clamp(player.y - H / 2, 0, WORLD_H - H);
+  camY.v = clamp(player.y - vpH() / 2, 0, WORLD_H - vpH());
 }
 
 function resetCameraToCenter() {
   camX.v = (WORLD_W - W) / 2;
-  camY.v = (WORLD_H - H) / 2;
+  camY.v = (WORLD_H - vpH()) / 2;
 }
 resetCameraToCenter();
 generateDecor(); // 开局先生成一次地形，山门背景与首局共用
@@ -559,7 +562,7 @@ function resetDivinationUI() {
 }
 
 function shakeTube() {
-  if (tubeShakeT > 0 || pendingDivination) return;
+  if (tubeShakeT > 0 || pendingDivination || state !== 'levelup') return;
   tubeShakeT = 0.68;
   tone(300, 0.06, 'sine', 0.04);
   setTimeout(() => {
@@ -602,6 +605,9 @@ function acceptPickedCard() {
     divPickIndex = 1;
   }
   const d = pendingDivination;
+  // 摇签补签宽限：点击/渲染竞态或弹窗态被重置（pendingDivAt 回 0）时，
+  // 若距弹窗进入不足 2 秒则把动画起点补回到安全值，避免 flipsDone 恒为 1 导致空引用崩溃
+  if (uiClock - pendingDivAt < 0.9) pendingDivAt = Math.max(0, uiClock - 0.9);
   showComboBanner(`已受${divPickIndex === 0 ? '左' : divPickIndex === 2 ? '右' : '中'}牌 · ${d.grade}签`);
   pendingDivination = null;
   if (d.u) {
@@ -894,9 +900,9 @@ function spawnEnemy(kind, elite = false) {
   let ex = 0;
   let ey = 0;
   if (side === 0) { ex = camX.v + rand(-60, W + 60); ey = camY.v - rand(40, 140); }
-  else if (side === 1) { ex = camX.v + W + rand(40, 140); ey = camY.v + rand(-60, H + 60); }
-  else if (side === 2) { ex = camX.v + rand(-60, W + 60); ey = camY.v + H + rand(40, 140); }
-  else { ex = camX.v - rand(40, 140); ey = camY.v + rand(-60, H + 60); }
+  else if (side === 1) { ex = camX.v + W + rand(40, 140); ey = camY.v + rand(-60, vpH() + 60); }
+  else if (side === 2) { ex = camX.v + rand(-60, W + 60); ey = camY.v + vpH() + rand(40, 140); }
+  else { ex = camX.v - rand(40, 140); ey = camY.v + rand(-60, vpH() + 60); }
   ex = clamp(ex, 20, WORLD_W - 20);
   ey = clamp(ey, 110, WORLD_H - 26);
 
@@ -1049,14 +1055,14 @@ function update(dt) {
   if (!Number.isFinite(player.x)) { player.x = WORLD_W / 2; nanFixes += 1; }
   if (!Number.isFinite(player.y)) { player.y = WORLD_H / 2; nanFixes += 1; }
   if (!Number.isFinite(camX.v)) { camX.v = clamp(player.x - W / 2, 0, WORLD_W - W); nanFixes += 1; }
-  if (!Number.isFinite(camY.v)) { camY.v = clamp(player.y - H / 2, 0, WORLD_H - H); nanFixes += 1; }
+  if (!Number.isFinite(camY.v)) { camY.v = clamp(player.y - vpH() / 2, 0, WORLD_H - vpH()); nanFixes += 1; }
   if (!Number.isFinite(joystick.vec.x)) { joystick.vec = { x: 0, y: 0 }; nanFixes += 1; }
   if (!Number.isFinite(joystick.vec.y)) { joystick.vec = { x: 0, y: 0 }; nanFixes += 1; }
 
   if (player.moving) {
     player.walkAnim += dt * 8.5;
     camDir.x = player.x - camX.v - W / 2;
-    camDir.y = player.y - camY.v - H / 2;
+    camDir.y = player.y - camY.v - vpH() / 2;
     const camLen = Math.hypot(camDir.x, camDir.y) || 1;
     camDir.x /= camLen;
     camDir.y /= camLen;
@@ -1072,9 +1078,9 @@ function update(dt) {
 
   // 镜头平滑跟随玩家
   camX.v += clamp(player.x - W / 2 - camX.v, -340 * dt, 340 * dt);
-  camY.v += clamp(player.y - H / 2 - camY.v, -340 * dt, 340 * dt);
+  camY.v += clamp(player.y - vpH() / 2 - camY.v, -340 * dt, 340 * dt);
   camX.v = clamp(camX.v, 0, WORLD_W - W);
-  camY.v = clamp(camY.v, 0, WORLD_H - H);
+  camY.v = clamp(camY.v, 0, WORLD_H - vpH());
 
   // 刷怪逻辑（按关卡难度与波次权重）
   spawnClock -= dt;
@@ -1708,7 +1714,7 @@ function drawBackground() {
   const vx0 = camX.v - 170;
   const vx1 = camX.v + W + 170;
   const vy0 = camY.v - 170;
-  const vy1 = camY.v + H + 170;
+  const vy1 = camY.v + vpH() + 170;
   worldDecor.forEach((d) => {
     if (d.x < vx0 || d.x > vx1 || d.y < vy0 || d.y > vy1) return;
     if (d.kind === 'tree') drawTree(d);
@@ -1767,7 +1773,7 @@ function drawRadar() {
   });
   ctx.globalAlpha = 0.95;
   enemies.forEach((e) => {
-    const onScreen = e.x > camX.v - 60 && e.x < camX.v + W + 60 && e.y > camY.v - 60 && e.y < camY.v + H + 60;
+    const onScreen = e.x > camX.v - 60 && e.x < camX.v + W + 60 && e.y > camY.v - 60 && e.y < camY.v + vpH() + 60;
     if (onScreen) return;
     ctx.fillStyle = e.kind === 'boss' ? '#ff5a3d' : 'rgba(232, 106, 92, 0.9)';
     ctx.beginPath();
@@ -2046,27 +2052,29 @@ function drawJoystick() {
 // 7.5 主渲染管线 + 结界红边 + 激励视频包装
 // =========================================================
 function drawEdgeBorder() {
+  const vpHv = vpH();
   const edgeL = -camX.v;
   const edgeT = -camY.v;
   const edgeR = WORLD_W - camX.v;
   const edgeB = WORLD_H - camY.v;
   ctx.save();
   ctx.fillStyle = 'rgba(150, 40, 28, 0.22)';
-  if (edgeL > 0) ctx.fillRect(0, 0, edgeL, H);
+  if (edgeL > 0) ctx.fillRect(0, 0, edgeL, vpHv);
   if (edgeT > 0) ctx.fillRect(0, 0, W, edgeT);
-  if (edgeR < W) ctx.fillRect(edgeR, 0, W - edgeR, H);
-  if (edgeB < H) ctx.fillRect(0, edgeB, W, H - edgeB);
+  if (edgeR < W) ctx.fillRect(edgeR, 0, W - edgeR, vpHv);
+  if (edgeB < vpHv) ctx.fillRect(0, edgeB, W, vpHv - edgeB);
   ctx.strokeStyle = 'rgba(201, 74, 52, 0.6)';
   ctx.lineWidth = 3;
-  if (edgeL > 0) { ctx.beginPath(); ctx.moveTo(edgeL, 0); ctx.lineTo(edgeL, H); ctx.stroke(); }
+  if (edgeL > 0) { ctx.beginPath(); ctx.moveTo(edgeL, 0); ctx.lineTo(edgeL, vpHv); ctx.stroke(); }
   if (edgeT > 0) { ctx.beginPath(); ctx.moveTo(0, edgeT); ctx.lineTo(W, edgeT); ctx.stroke(); }
-  if (edgeR < W) { ctx.beginPath(); ctx.moveTo(edgeR, 0); ctx.lineTo(edgeR, H); ctx.stroke(); }
-  if (edgeB < H) { ctx.beginPath(); ctx.moveTo(0, edgeB); ctx.lineTo(W, edgeB); ctx.stroke(); }
+  if (edgeR < W) { ctx.beginPath(); ctx.moveTo(edgeR, 0); ctx.lineTo(edgeR, vpHv); ctx.stroke(); }
+  if (edgeB < vpHv) { ctx.beginPath(); ctx.moveTo(0, edgeB); ctx.lineTo(W, edgeB); ctx.stroke(); }
   ctx.restore();
 }
 
 function render() {
   hotspots = [];
+  const vpHv = vpH();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#05090d';
   ctx.fillRect(0, 0, vp.canvas.width, vp.canvas.height);
@@ -2076,7 +2084,7 @@ function render() {
   // 世界层（镜头裁剪；受击震动只作用于战场，不牵连 HUD/弹窗）
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, 0, W, H);
+  ctx.rect(0, 0, W, vpHv);
   ctx.clip();
   ctx.translate(-camX.v, -camY.v);
   if (shake > 0) ctx.translate(rand(-shake, shake), rand(-shake, shake));
@@ -2212,14 +2220,15 @@ function render() {
   }
 
   if (state === 'start') {
+    // 主菜单/子页：面板本体照旧绘制，底部代码角标与锚底热区用 vpH； cultivating 面板遮罩要盖全屏
     if (uiScreen === 'home') drawStartHome();
-    else if (uiScreen === 'cultivate') drawCultivate();
-    else drawRank();
-  } else if (state === 'levelup') drawLevelupModal();
-  else if (state === 'chest') drawChestModal();
-  else if (state === 'revive') drawReviveModal();
-  else if (state === 'paused') drawPauseModal();
-  else if (state === 'ended') drawResultModal();
+    else if (uiScreen === 'cultivate') drawModalShifted(drawCultivate);
+    else drawModalShifted(drawRank);
+  } else if (state === 'levelup') drawModalShifted(drawLevelupModal);
+  else if (state === 'chest') drawModalShifted(drawChestModal);
+  else if (state === 'revive') drawModalShifted(drawReviveModal);
+  else if (state === 'paused') drawModalShifted(drawPauseModal);
+  else if (state === 'ended') drawModalShifted(drawResultModal);
 
   drawBuildDiag();
   ctx.restore();
@@ -2236,6 +2245,18 @@ function showRewardedAd(slot) {
 // 8. 立即模式 UI 框架（热点注册 + 国风控件）
 // =========================================================
 let hotspots = [];
+
+// 等比视口弹窗层：短屏不变，长屏整体垂直居中（绘制与热点同步平移 MODAL_DY）
+const MODAL_DY = (vpH() - H) / 2;
+let uiShiftY = 0; // 当前弹窗绘制中的垂直偏移（热点注册时同步加到 y）
+function drawModalShifted(fn) {
+  ctx.save();
+  ctx.translate(0, MODAL_DY);
+  uiShiftY = MODAL_DY;
+  fn();
+  uiShiftY = 0;
+  ctx.restore();
+}
 
 function rr(x, y, w, h, r) {
   const rad = Math.min(r, w / 2, h / 2);
@@ -2281,7 +2302,7 @@ function uiBtn(id, x, y, w, h, label, style) {
   ctx.textBaseline = 'middle';
   ctx.fillText(label, x + w / 2, y + h / 2 + 1);
   ctx.restore();
-  hotspots.push({ id, x, y, w, h, disabled: Boolean(st.disabled) });
+  hotspots.push({ id, x, y: y + uiShiftY, w, h, disabled: Boolean(st.disabled) });
 }
 
 function iconBtn(id, x, y, s, label, active) {
@@ -2298,13 +2319,14 @@ function iconBtn(id, x, y, s, label, active) {
   ctx.textBaseline = 'middle';
   ctx.fillText(label, x + s / 2, y + s / 2 + 1);
   ctx.restore();
-  hotspots.push({ id, x, y, w: s, h: s, disabled: false });
+  hotspots.push({ id, x, y: y + uiShiftY, w: s, h: s, disabled: false });
 }
 
 function drawOverlay(alpha) {
   ctx.save();
   ctx.fillStyle = `rgba(4, 9, 12, ${alpha})`;
-  ctx.fillRect(0, 0, W, H);
+  // 弹窗层在 MODAL_DY 平移内绘制：矩形上扩 uiShiftY 使遮罩覆盖全屏（含刘海/底部）
+  ctx.fillRect(0, -uiShiftY, W, vpH());
   ctx.restore();
 }
 
@@ -2485,7 +2507,7 @@ function drawHintAndBanner() {
     ctx.font = '14px serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#cfe6d8';
-    ctx.fillText('拖动摇杆走位 · 符箓自动索敌', W / 2, H - 96);
+    ctx.fillText('拖动摇杆走位 · 符箓自动索敌', W / 2, vpH() - 96);
     ctx.restore();
   }
 }
@@ -2563,7 +2585,7 @@ function drawStartHome() {
   ctx.fillStyle = 'rgba(235, 200, 120, 0.5)';
   ctx.font = '11px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(`代码 ${BUILD_LABEL}`, 14, H - 30);
+  ctx.fillText(`代码 ${BUILD_LABEL}`, 14, vpH() - 30);
 }
 
 function drawCultivate() {
@@ -2756,7 +2778,7 @@ function drawCardBack(cx, cy, w, h) {
   ctx.restore();
 }
 
-// 阶位主色
+// 阶位主色（d 允许为 null：摇签进行中占位用）
 function topColOf(d) {
   return d && d.grade === '上上' ? '#ffd479' : d && d.grade === '上吉' ? '#8ef5b5' : d && d.grade === '中吉' ? '#cfe6d8' : '#9fb3ab';
 }
@@ -2845,9 +2867,11 @@ function drawLevelupModal() {
   const ROW_Y = 268;
   const CX = W / 2;
   const haveDiv = Boolean(pendingDivination);
+  // 摇签进行中（签文未出）时牌堆保持合拢背面；flip 动画一律以签文生成为起点，
+  // 真机崩溃根因：pendingDivination 为 null 时 flipBase 仍被算成 1 → 读 .grade 抛错
   const fanP = haveDiv ? clamp((uiClock - pendingDivAt) / 0.3, 0, 1) : 0;
   const easeF = 1 - Math.pow(1 - fanP, 3);
-  const flipBase = clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1);
+  const flipBase = haveDiv ? clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1) : 0;
   const squeeze = Math.abs(Math.cos(Math.PI * flipBase));
   const spread = 38 + 58 * easeF;
   for (let i = 0; i < 3; i++) {
@@ -2917,7 +2941,7 @@ function drawLevelupModal() {
     hotspots.push({
       id: `pick:${i}`,
       x: cxI - 8,
-      y: ROW_Y - 12,
+      y: ROW_Y - 12 + uiShiftY,
       w: CARD_W + 16,
       h: CARD_H + 24,
       disabled: !haveDiv || flipBase < 1,
@@ -2928,7 +2952,7 @@ function drawLevelupModal() {
     drawCardFace(pendingDivination, clamp((uiClock - pendingDivAt - 1.1) / 0.4, 0, 1));
   }
   // 签筒热点（shakeTube 仍由 refresh 广告兜底触发）
-  hotspots.push({ id: 'tube', x: 205, y: 250, w: 130, h: 210, disabled: Boolean(pendingDivination) || tubeShakeT > 0 });
+  hotspots.push({ id: 'tube', x: 205, y: 250 + uiShiftY, w: 130, h: 210, disabled: Boolean(pendingDivination) || tubeShakeT > 0 });
 
   if (haveDiv && flipBase >= 1) {
     uiBtn('accept', 150, 704, 240, 52, '受牌入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 21, radius: 14 });
@@ -3018,7 +3042,7 @@ function drawReviveModal() {
   uiBtn('reviveAd', 100, 430, 340, 60, '观影复活 · 满血再战', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 22, radius: 14 });
   uiBtn('reviveSkip', 150, 494, 240, 50, '直接结算', { size: 18 });
   // 宽幅兜底热区（先注册，精确按钮优先）——真机观影复活细按误差容错
-  hotspots.push({ id: 'reviveAd', x: 80, y: 415, w: W - 160, h: 92 });
+  hotspots.push({ id: 'reviveAd', x: 80, y: 415 + uiShiftY, w: W - 160, h: 92 });
 }
 
 function drawPauseModal() {
@@ -3033,7 +3057,7 @@ function drawPauseModal() {
   ctx.font = 'bold 30px serif';
   ctx.fillText('暂歇片刻', W / 2, 338);
   // 宽幅兜底热区（先注册：findHit 倒序命中，后注册的精确按钮优先）——真机细按误差容错
-  hotspots.push({ id: 'resume', x: W / 2 - 110, y: 330, w: 220, h: 100 });
+  hotspots.push({ id: 'resume', x: W / 2 - 110, y: 330 + uiShiftY, w: 220, h: 100 });
   uiBtn('resume', 140, 372, 240, 56, '继续伏魔', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', radius: 14 });
   uiBtn('sound', 140, 424, 240, 46, muted ? '音效 · 已静' : '音效 · 开', { size: 17 });
   uiBtn('pauseRestart', 140, 512, 240, 50, '重入此阵', { size: 19 });
@@ -3104,7 +3128,7 @@ function drawBuildDiag() {
   ctx.font = '10px sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillText(`代码 ${BUILD_LABEL} 触${lastTouchDiag} 命${lastHitDiag}`, 10, H - 12);
+  ctx.fillText(`代码 ${BUILD_LABEL} 触${lastTouchDiag} 命${lastHitDiag}`, 10, vpH() - 12);
   ctx.restore();
 
   const keys = Object.keys(sprites);
@@ -3308,7 +3332,7 @@ function onTouchStart(e) {
     joystick.touchId = t.identifier !== undefined ? t.identifier : 0;
     // 悬浮摇杆：全屏任意位置按下即生成（屏幕上下安全区除外）
     joystick.originX = clamp(p.x, 60, W - 60);
-    joystick.originY = clamp(p.y, 120, H - 70);
+    joystick.originY = clamp(p.y, 120, vpH() - 70);
     joystick.knobX = joystick.originX;
     joystick.knobY = joystick.originY;
     joystick.vec = { x: 0, y: 0 };
@@ -3466,7 +3490,7 @@ function resetRun() {
   generateDecor();
   resetCameraToCenter();
   camX.v = clamp(player.x - W / 2, 0, WORLD_W - W);
-  camY.v = clamp(player.y - H / 2, 0, WORLD_H - H);
+  camY.v = clamp(player.y - vpH() / 2, 0, WORLD_H - vpH());
   releaseJoystick();
   state = 'playing';
   uiScreen = 'home';
@@ -3500,7 +3524,7 @@ let fatalErr = '';
 function drawFatal(errText) {
   vp.resetTransform(ctx);
   ctx.fillStyle = '#060e12';
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillRect(0, 0, W, vpH());
   ctx.fillStyle = '#c94a34';
   ctx.font = 'bold 20px sans-serif';
   ctx.textAlign = 'left';
@@ -3510,7 +3534,7 @@ function drawFatal(errText) {
   ctx.fillStyle = '#ebc878';
   const lines = String(errText || '').split('\n');
   let y = 70;
-  for (let i = 0; i < lines.length && y < H - 20; i++) {
+  for (let i = 0; i < lines.length && y < vpH() - 20; i++) {
     ctx.fillText(lines[i].slice(0, 46), 20, y);
     y += 16;
   }

@@ -63,19 +63,20 @@
       }
     }, 1200);
   }
-  // 像素探针：#probe 对关键逻辑坐标采样颜色（逻辑→设备：x*(sw/540)*2, y*(sh/860)*2，X/Y 独立缩放）
+  // 像素探针：#probe 对关键逻辑坐标采样颜色（等比缩放：逻辑→设备 = x*scale*dpr, y*scale*dpr，scale=sw/540）
   if (location.hash.includes('probe')) {
     const pts = [
       ['牌堆中心', 270, 371], ['左牌', 124, 410], ['右牌', 416, 410],
       ['大牌面阶名', 270, 294], ['大牌面敕印', 270, 342],
       ['受牌钮', 270, 730],
       ['观影钮', 270, 786], ['HUD波次行', 300, 80], ['HUD血条行', 300, 38],
+      ['拔剑钮心', 270, 591], ['拔剑钮下', 270, 622], ['修炼钮心', 270, 668], ['天机钮心', 270, 732], ['天机钮下', 270, 758], ['代码行', 60, 1139], ['副题行', 270, 194],
     ];
     const c2 = canvas.getContext('2d');
     setInterval(() => {
       const out = pts.map(([n, lx, ly]) => {
         const dx = Math.round(lx * (390 / 540) * 2);
-        const dy = Math.round(ly * (844 / 860) * 2);
+        const dy = Math.round(ly * (390 / 540) * 2); // 等比：纵向同 scale
         const d = c2.getImageData(dx, dy, 1, 1).data;
         return `${n}=#${[d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
       });

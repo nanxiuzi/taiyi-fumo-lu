@@ -18,7 +18,7 @@ function mkTouch(x, y, id = 0) {
 function makeWxStub(canvasStub) {
   const handlers = { touchStart: [], touchMove: [], touchEnd: [], touchCancel: [], show: [], hide: [] };
   const wxStub = {
-    getSystemInfoSync: () => ({ windowWidth: 390, windowHeight: 844, pixelRatio: 2 }),
+    getSystemInfoSync: () => ({ windowWidth: 390, windowHeight: 621, pixelRatio: 2 }), // 621/0.7222≈860：等比换算后逻辑高恰为基准 860
     createCanvas: () => canvasStub,
     createImage: () => {
       const img = { width: 0, height: 0, src: '', onload: null, onerror: null };
@@ -135,9 +135,10 @@ async function main() {
   const D = () => globalThis.__OHMYGAME_PLAYTEST__.debug;
 
   const stepMany = (n, ms = 16.7) => { for (let i = 0; i < n; i++) handle.step(ms); };
-  // 视口换算：逻辑 540x860 → 屏幕 CSS 像素（390x844），X/Y 独立缩放铺满全屏（WX-V8 起）
-  // scaleX=390/540≈0.7222, scaleY=844/860≈0.9814；触摸事件坐标即 CSS 像素，与真机 wx 一致
-  const phys = (lx, ly) => ({ x: lx * (390 / 540), y: ly * (844 / 860) });
+  // 视口换算：等比缩放（WX-V9 起）：宽对齐 540，逻辑高 = sh/scale；
+  // 桩 390×621 → scale=390/540，逻辑高 ≈ 860（与基准一致，断言坐标无需调整）
+  // 触摸事件坐标即 CSS 像素，与真机 wx 一致
+  const phys = (lx, ly) => ({ x: lx * (390 / 540), y: ly * (621 / 860) });
   // UI 点击 = 先渲染刷新热点表 → 触摸 → 再渲染两帧
   const tapL = (lx, ly) => {
     stepMany(2);
@@ -317,7 +318,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V8' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V9' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);

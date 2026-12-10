@@ -12,7 +12,8 @@ const WX_AD_UNIT_IDS = {
 
 function createViewport(logicalW, logicalH) {
   // 画布尺寸 = 屏幕 CSS 像素 × dpr；但触摸坐标映射全部使用【屏幕 CSS 像素坐标系】。
-  // X/Y 独立缩放：画面铺满全屏，不留上下黑边（异形屏/宽高比≠逻辑比例时轻微拉伸）。
+  // 等比缩放：宽度对齐逻辑宽，逻辑视口高度按屏幕宽高比动态伸缩 —— 画面铺满全屏、
+  // 无黑边也不变形（圆形阵法/精灵不再被拉成椭圆）。
   // 部分真机上 windowWidth×pixelRatio ≠ 实际物理像素（系统缩放/异形屏），
   // 映射不乘 dpr，与 dpr 彻底解耦。
   let sys;
@@ -28,9 +29,12 @@ function createViewport(logicalW, logicalH) {
   canvas.width = Math.round(sw * dpr);
   canvas.height = Math.round(sh * dpr);
 
-  // CSS 像素下的适配因子（X/Y 独立）
-  const scaleX = sw / logicalW;
-  const scaleY = sh / logicalH;
+  // CSS 像素下的等比因子：宽度对齐，高度随屏幕比例伸缩
+  // （iPhone 390×844 → 逻辑 540×1169；iPad 820×1180 → 逻辑 540×777）
+  const scale = sw / logicalW;
+  const effH = Math.round(sh / scale);
+  const scaleX = scale;
+  const scaleY = scale;
 
   return {
     canvas,
@@ -42,8 +46,10 @@ function createViewport(logicalW, logicalH) {
     offsetX: 0,
     offsetY: 0,
     logicalW,
-    logicalH,
+    logicalH: effH,
     // 触摸（wx 触摸事件坐标 = 屏幕 CSS 像素）→ 逻辑坐标
+    // 逻辑视口实际高度（game.js 每帧读取，UI 按此高度锚定底部元素）
+    effH,
     toLogical(clientX, clientY) {
       return { x: clientX / scaleX, y: clientY / scaleY };
     },
