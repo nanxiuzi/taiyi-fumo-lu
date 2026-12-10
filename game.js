@@ -562,6 +562,7 @@ window.addEventListener('unhandledrejection', (e) => {
   let floatTexts = [];
   let lightningFx = [];
   let skillFx = [];
+let hitFx = []; // 攻击特效命中火花（十字星）
   let wisps = Array.from({ length: 46 }, () => ({
     x: rand(0, WORLD_W),
     y: rand(0, WORLD_H),
@@ -1089,6 +1090,28 @@ window.addEventListener('unhandledrejection', (e) => {
         life: rand(0.22, 0.48),
       });
     }
+  }
+
+  // 攻击特效：弹道施法粒子（尾焰，暴击金色，短命衰减）
+  function shotTrailBurst(x, y, crit) {
+    if (particles.length >= 140) return;
+    const ang = rand(0, Math.PI * 2);
+    const spd = rand(8, 34);
+    particles.push({
+      x: x + rand(-2, 2),
+      y: y + rand(-2, 2),
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - 12,
+      r: rand(1.4, 2.8),
+      color: crit ? '#ffe48f' : rand(0, 1) < 0.6 ? '#ff9d5c' : '#ffd27a',
+      life: rand(0.14, 0.26),
+    });
+  }
+
+  // 攻击特效：命中火花（十字星，暴击更大更金）
+  function hitSpark(x, y, crit) {
+    if (hitFx.length >= 46) return;
+    hitFx.push({ x, y, life: crit ? 0.24 : 0.16, max: crit ? 0.24 : 0.16, crit: Boolean(crit) });
   }
 
   // =========================================================
@@ -1772,11 +1795,13 @@ window.addEventListener('unhandledrejection', (e) => {
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.life -= dt;
+      shotTrailBurst(s.x, s.y, s.crit);
       for (const e of enemies) {
         if (e.hp > 0 && Math.hypot(s.x - e.x, s.y - e.y) < e.r + s.r) {
           e.hp -= s.damage;
           e.hit = 0.12;
           s.life = 0;
+          hitSpark(s.x, s.y, s.crit);
           knockbackEnemy(e, s.x - s.vx * 0.05, s.y - s.vy * 0.05, s.crit ? 14 : 7);
           burst(s.x, s.y, s.crit ? '#fff0a8' : '#e89d6b', s.crit ? 8 : 3);
           if (s.crit) {
@@ -1925,6 +1950,9 @@ window.addEventListener('unhandledrejection', (e) => {
 
     skillFx.forEach((f) => { f.life -= dt; });
     skillFx = skillFx.filter((f) => f.life > 0);
+
+    hitFx.forEach((f) => { f.life -= dt; });
+    hitFx = hitFx.filter((f) => f.life > 0);
 
     floatTexts.forEach((t) => { t.y -= 28 * dt; t.life -= dt; });
     floatTexts = floatTexts.filter((t) => t.life > 0);

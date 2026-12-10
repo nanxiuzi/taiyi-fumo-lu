@@ -30,7 +30,7 @@ const vp = wxAdapter.createViewport(W, H);
 const ctx = vp.ctx;
 
 // 代码版本角标：真机上一眼确认运行代码版本（wx 端独立计数）
-const BUILD_TAG = 'WX-V6';
+const BUILD_TAG = 'WX-V7';
 
 // =========================================================
 // 1. 存档与局外功德成长（微信本地存储，结构与 web 版一致便于日后互通）
@@ -356,7 +356,7 @@ let hintTimer = 7;
 let tubeShakeT = 0;
 let pendingDivAt = 0; // 签文垂纶落下动画起点
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V6';
+const BUILD_LABEL = 'WX-V7';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -420,6 +420,8 @@ let particles = [];
 let floatTexts = [];
 let lightningFx = [];
 let skillFx = [];
+// 攻击特效命中火花（十字星，速消；life 是剩余，max 是初始）
+let hitFx = [];
 let wisps = Array.from({ length: 46 }, () => ({
   x: rand(0, WORLD_W),
   y: rand(0, WORLD_H),
@@ -947,6 +949,28 @@ function buyTalent(id) {
   tone(760, 0.08, 'sine', 0.045);
 }
 
+// 攻击特效：弹道施法粒子（尾焰，暴击金色，短命衰减）
+function shotTrailBurst(x, y, crit) {
+  if (particles.length >= 140) return;
+  const a = Math.random() * Math.PI * 2;
+  const spd = rand(8, 34);
+  particles.push({
+    x: x + rand(-2, 2),
+    y: y + rand(-2, 2),
+    vx: Math.cos(a) * spd,
+    vy: Math.sin(a) * spd - 12,
+    life: rand(0.14, 0.26),
+    color: crit ? '#ffe48f' : rand(0, 1) < 0.6 ? '#ff9d5c' : '#ffd27a',
+    size: rand(1.4, 2.8),
+  });
+}
+
+// 攻击特效：命中火花（十字星，暴击更大更金）
+function hitSpark(x, y, crit) {
+  if (hitFx.length >= 46) return;
+  hitFx.push({ x, y, life: crit ? 0.24 : 0.16, max: crit ? 0.24 : 0.16, crit: Boolean(crit) });
+}
+
 let comboPeak = 0;
 
 
@@ -1198,13 +1222,15 @@ function update(dt) {
     s.x += s.vx * dt;
     s.y += s.vy * dt;
     s.life -= dt;
+    shotTrailBurst(s.x, s.y, s.crit);
     for (const e of enemies) {
       if (e.hp > 0 && Math.hypot(s.x - e.x, s.y - e.y) < e.r + s.r) {
         e.hp -= s.damage;
         e.hit = 0.12;
         s.life = 0;
-        knockbackEnemy(e, s.x - s.vx * 0.05, s.y - s.vy * 0.05, s.crit ? 14 : 7);
+        hitSpark(s.x, s.y, s.crit);
         burst(s.x, s.y, s.crit ? '#fff0a8' : '#e89d6b', s.crit ? 8 : 3);
+        knockbackEnemy(e, s.x - s.vx * 0.05, s.y - s.vy * 0.05, s.crit ? 14 : 7);
         if (s.crit) {
           addFloatText(e.x, e.y - 18, `暴击 ${s.damage}`, '#ffe594', 17, 0.62);
         } else {
@@ -1349,6 +1375,9 @@ function update(dt) {
 
   skillFx.forEach((f) => { f.life -= dt; });
   skillFx = skillFx.filter((f) => f.life > 0);
+
+  hitFx.forEach((f) => { f.life -= dt; });
+  hitFx = hitFx.filter((f) => f.life > 0);
 
   floatTexts.forEach((t) => { t.y -= 28 * dt; t.life -= dt; });
   floatTexts = floatTexts.filter((t) => t.life > 0);
@@ -2098,6 +2127,33 @@ function render() {
       ctx.fill();
       ctx.restore();
     });
+    // 命中火花：十字星，暴击更大更金
+    hitFx.forEach((f) => {
+      const t = 1 - f.life / f.max;
+      const a = 1 - t;
+      const r = (f.crit ? 15 : 9) * (0.5 + t * 0.5);
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.globalAlpha = a;
+      if (f.crit) setShadow('#ffe48f', 10);
+      ctx.strokeStyle = f.crit ? '#ffe9b0' : '#ffd9a0';
+      ctx.lineWidth = f.crit ? 2.5 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-r, 0);
+      ctx.lineTo(r, 0);
+      ctx.moveTo(0, -r);
+      ctx.lineTo(0, r);
+      ctx.stroke();
+      ctx.rotate(Math.PI / 4);
+      ctx.globalAlpha = a * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.55, 0);
+      ctx.lineTo(r * 0.55, 0);
+      ctx.moveTo(0, -r * 0.55);
+      ctx.lineTo(0, r * 0.55);
+      ctx.stroke();
+      ctx.restore();
+    });
     drawEnemies();
     drawPlayer();
     particles.forEach((p) => {
@@ -2280,7 +2336,7 @@ let lastHpFrameT = 0;
 function drawHud() {
   ctx.save();
   ctx.fillStyle = 'rgba(6, 14, 18, 0.72)';
-  ctx.fillRect(0, 0, W, 64);
+  ctx.fillRect(0, 0, W, 84);
 
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ebc878';
@@ -2333,11 +2389,11 @@ function drawHud() {
   ctx.fillStyle = '#6bc0a0';
   ctx.fillRect(hpX, 52, hpW * clamp(exp / expNeed, 0, 1), 5);
 
-  // 波次说明
+  // 波次说明（血条行下方，原 66 与血量文字重叠）
   ctx.fillStyle = '#b8c4c0';
   ctx.font = '12px serif';
   ctx.textAlign = 'left';
-  ctx.fillText(waveText(), hpX, 66);
+  ctx.fillText(waveText(), hpX, 80);
 
   // 音效 / 暂停按钮
   iconBtn('sound', W - 100, 10, 38, muted ? '静' : '音', muted);
@@ -2625,52 +2681,85 @@ function drawBaguaDial(cx, cy, r, glow) {
   ctx.restore();
 }
 
-// 签文垂纶笺：从上方垂落（dropP 0→1），带挂绳、签头、敕令印盖章动画
-function drawDivineSlip(d, dropP) {
+// 灵签翻牌：牌背绘制（墨玉底 + 太极双鱼 + 四角卦位爻条）
+function drawCardBack(cx, cy, w, h) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = '#12312d';
+  rr(-w / 2, -h / 2, w, h, 14);
+  ctx.fill();
+  ctx.strokeStyle = '#ebc878';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.35)';
+  ctx.lineWidth = 1;
+  rr(-w / 2 + 7, -h / 2 + 7, w - 14, h - 14, 9);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.8)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 34, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(143, 216, 180, 0.75)';
+  ctx.beginPath();
+  ctx.arc(0, -17, 17, -Math.PI / 2, Math.PI / 2, true);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, -17, 5.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#0d2a26';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, 17, 17, Math.PI / 2, -Math.PI / 2, true);
+  ctx.fillStyle = 'rgba(201, 74, 52, 0.65)';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, 17, 5.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#f3ead6';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.5)';
+  ctx.lineWidth = 1.5;
+  for (const sy of [-1, 1]) {
+    for (let b = 0; b < 3; b++) {
+      const yy = sy * (h / 2 - 30 + b * 8);
+      ctx.beginPath();
+      ctx.moveTo(-12, yy);
+      ctx.lineTo(12, yy);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+// 牌面（翻转后）：签阶 + 敕令印盖章 + 法门信息（横排版式）
+function drawCardFace(d, revealP) {
   const g = GRADE_DEFS[d.grade] || GRADE_DEFS['中吉'];
   const topCol = d.grade === '上上' ? '#ffd479' : d.grade === '上吉' ? '#8ef5b5' : d.grade === '中吉' ? '#cfe6d8' : '#9fb3ab';
-  const ease = 1 - Math.pow(1 - dropP, 3);
-  const slipY = 522 - (1 - ease) * 330;
+  const cardY = 268;
+  const cardW = 300;
+  const cardH = 190;
+  const cx = W / 2;
   ctx.save();
-  ctx.globalAlpha = Math.min(1, dropP * 1.8);
-  // 挂绳
-  ctx.strokeStyle = 'rgba(235, 200, 120, 0.55)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(W / 2, 478);
-  ctx.lineTo(W / 2, slipY + 12);
-  ctx.stroke();
-  if (d.grade === '上上') setShadow('#ffb44a', 4 + 16 * ease);
+  const sq = Math.max(0.04, revealP);
+  ctx.translate(cx, cardY + cardH / 2);
+  ctx.scale(sq, 1);
+  ctx.translate(-cx, -(cardY + cardH / 2));
+  if (d.grade === '上上') setShadow('#ffb44a', 10 + 14 * revealP);
+  ctx.fillStyle = 'rgba(243, 234, 214, 0.1)';
+  rr(cx - cardW / 2, cardY, cardW, cardH, 14);
+  ctx.fill();
   ctx.strokeStyle = topCol;
   ctx.lineWidth = 2.5;
-  ctx.fillStyle = 'rgba(243, 234, 214, 0.09)';
-  rr(106, slipY, 328, 180, 14);
-  ctx.fill();
   ctx.stroke();
-  // 签头菱形与穿绳孔
-  ctx.fillStyle = '#ebc878';
-  ctx.save();
-  ctx.translate(W / 2, slipY + 12);
-  ctx.rotate(Math.PI / 4);
-  ctx.fillRect(-6, -6, 12, 12);
-  ctx.restore();
-  ctx.beginPath();
-  ctx.arc(W / 2, slipY + 28, 4, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(235, 200, 120, 0.6)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  // 签阶
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = topCol;
   ctx.font = 'bold 17px serif';
-  ctx.fillText(`${d.grade}签`, 122, slipY + 40);
-  // 敕令印（先垂落后盖章：scale 从 0.55 → 1）
-  const stampS = dropP < 0.45 ? 0.55 + (dropP / 0.45) * 0.45 : 1;
+  ctx.fillText(`${d.grade}签`, cx - cardW / 2 + 18, cardY + 34);
+  const stampS = 0.55 + 0.45 * revealP;
   ctx.save();
-  ctx.translate(138, slipY + 118);
+  ctx.translate(cx - cardW / 2 + 48, cardY + 118);
   ctx.scale(stampS, stampS);
-  if (d.grade === '上上' && dropP > 0.4 && dropP < 0.75) setShadow('#ff9b4a', 20);
+  if (d.grade === '上上' && revealP > 0.45 && revealP < 0.8) setShadow('#ff9b4a', 20);
   ctx.beginPath();
   ctx.arc(0, 0, 26, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(201, 74, 52, 0.22)';
@@ -2684,15 +2773,14 @@ function drawDivineSlip(d, dropP) {
   ctx.textBaseline = 'middle';
   ctx.fillText('敕', 0, 1);
   ctx.restore();
-  // 笺文
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#f3ead6';
   ctx.font = 'bold 21px serif';
-  ctx.fillText(d.u ? (d.u.evo ? `${d.u.name} · 超武觉醒` : d.u.name) : '功德赐福', 178, slipY + 62);
+  ctx.fillText(d.u ? (d.u.evo ? `${d.u.name} · 超武觉醒` : d.u.name) : '功德赐福', cx - cardW / 2 + 88, cardY + 58);
   ctx.fillStyle = '#ebc878';
   ctx.font = '12px serif';
-  ctx.fillText(d.u ? `【${d.u.tag}】` : '【机缘】', 178, slipY + 84);
+  ctx.fillText(d.u ? `【${d.u.tag}】` : '【机缘】', cx - cardW / 2 + 88, cardY + 80);
   ctx.fillStyle = '#cfe0d8';
   ctx.font = '13px serif';
   const descLines = wrapLines(
@@ -2701,16 +2789,17 @@ function drawDivineSlip(d, dropP) {
         ? `${d.u.desc}（上上签 · 效果双倍）`
         : d.u.desc
       : `此签未能感应法门，获得功德 +${d.merit} 安抚道心`,
-    250,
+    196,
     '13px serif'
   );
-  descLines.slice(0, 2).forEach((ln, li) => ctx.fillText(ln, 178, slipY + 110 + li * 19));
+  descLines.slice(0, 3).forEach((ln, li) => ctx.fillText(ln, cx - cardW / 2 + 88, cardY + 106 + li * 19));
   ctx.fillStyle = '#b8a77e';
   ctx.font = '12px serif';
-  ctx.fillText(g.note, 178, slipY + 162);
+  ctx.fillText(g.note, cx - cardW / 2 + 88, cardY + cardH - 26);
   ctx.restore();
 }
 
+// 摇签翻牌界面：自动摇签 → 三牌横列展开 → 中牌自动翻开 → 受牌入阵
 function drawLevelupModal() {
   drawOverlay(0.82);
   drawPanel(40, 110, W - 80, 700);
@@ -2721,72 +2810,62 @@ function drawLevelupModal() {
   ctx.fillText('灵力攀升 · 八卦灵签', W / 2, 146);
   ctx.fillStyle = '#f3ead6';
   ctx.font = 'bold 30px serif';
-  ctx.fillText('摇签问道', W / 2, 184);
+  ctx.fillText('翻牌问道', W / 2, 184);
   ctx.fillStyle = '#9fd8c0';
   ctx.font = '15px serif';
   ctx.fillText(divineHintText(), W / 2, 214);
 
-  // 八卦罗盘 + 盘心签筒（自动摇签：进入本界面即触发，无需手点）
   if (tubeShakeT <= 0 && !pendingDivination) shakeTube();
-  const dialY = 356;
-  const shakeX = tubeShakeT > 0 ? Math.sin(elapsed * 46) * 7 : 0;
-  const tubeX = W / 2 + shakeX;
-  const tubeTop = 318;
-  const tubeBase = 430;
-  drawBaguaDial(W / 2, dialY, 118, tubeShakeT > 0);
-  // 盘心底座
-  ctx.fillStyle = 'rgba(11, 26, 32, 0.92)';
-  ctx.beginPath();
-  ctx.arc(W / 2, dialY, 28, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(235, 200, 120, 0.5)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  // 签筒
-  ctx.save();
-  setShadow('#ebc878', tubeShakeT > 0 ? 22 : 10);
-  ctx.fillStyle = '#5a3a22';
-  rr(tubeX - 32, tubeTop, 64, tubeBase - tubeTop, 18);
-  ctx.fill();
-  ctx.strokeStyle = '#ebc878';
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-  // 筒中签支（摇动时甩动，红点签头）
-  ctx.strokeStyle = '#f3d999';
-  ctx.lineWidth = 3;
-  const sway = tubeShakeT > 0 ? Math.sin(elapsed * 60) * 5 : 0;
-  for (let i = -2; i <= 2; i++) {
-    const tipX = tubeX + i * 11 + (i === 0 ? 0 : sway);
-    ctx.beginPath();
-    ctx.moveTo(tubeX + i * 8 - 3, tubeTop + 8);
-    ctx.lineTo(tipX, tubeTop - 26);
-    ctx.stroke();
-    if ((i + 5) % 2 === 0) {
-      ctx.fillStyle = '#c94a34';
-      ctx.beginPath();
-      ctx.arc(tipX, tubeTop - 28, 2.5, 0, Math.PI * 2);
-      ctx.fill();
+  const CARD_W = 132;
+  const CARD_H = 190;
+  const GAP = 26;
+  const ROW_Y = 276;
+  const CX = W / 2;
+  const fanned = Boolean(pendingDivination);
+  const fanP = fanned ? clamp((elapsed - pendingDivAt) / 0.3, 0, 1) : 0;
+  const easeF = 1 - Math.pow(1 - fanP, 3);
+  let flipP = 0;
+  if (fanned) {
+    flipP = clamp((elapsed - pendingDivAt - 0.3) / 0.5, 0, 1);
+  }
+  const off = fanned ? 150 * easeF : 0;
+  const xs = [CX - CARD_W - GAP - off * 1.15, CX, CX + CARD_W + GAP + off * 1.15];
+  const ys = [ROW_Y + off * 0.5, ROW_Y, ROW_Y + off * 0.5];
+  const scales = [0.92, 1, 0.92];
+  for (let i = 0; i < 3; i++) {
+    if (fanned && i === 1) continue;
+    ctx.save();
+    ctx.translate(xs[i], ys[i] + CARD_H / 2);
+    ctx.scale(scales[i], scales[i]);
+    ctx.globalAlpha = fanned ? 0.96 : 1;
+    drawCardBack(0, 0, CARD_W, CARD_H);
+    ctx.restore();
+  }
+  const midY = ROW_Y + CARD_H / 2;
+  if (!fanned || flipP <= 0) {
+    ctx.save();
+    ctx.translate(CX, midY);
+    drawCardBack(0, 0, CARD_W, CARD_H);
+    ctx.restore();
+  } else {
+    const squeeze = Math.abs(Math.cos(Math.PI * flipP));
+    ctx.save();
+    ctx.translate(CX, midY);
+    ctx.scale(Math.max(0.04, squeeze), 1);
+    ctx.translate(-CX, -midY);
+    if (flipP < 0.5) {
+      drawCardBack(CX, midY, CARD_W, CARD_H);
+    } else {
+      drawCardFace(pendingDivination, (flipP - 0.5) * 2);
     }
+    ctx.restore();
   }
-  ctx.fillStyle = '#fff7e2';
-  ctx.font = 'bold 20px serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('签', tubeX, tubeBase - 30);
-  ctx.restore();
-  hotspots.push({ id: 'tube', x: 205, y: 236, w: 130, h: 210, disabled: Boolean(pendingDivination) || tubeShakeT > 0 });
-
-  // 签文垂纶笺（落在罗盘下方牌位上）
-  if (pendingDivination) {
-    let dropP = pendingDivAt > 0 ? (elapsed - pendingDivAt) / 0.42 : 1;
-    if (!Number.isFinite(dropP) || dropP < 0) dropP = 1;
-    dropP = clamp(dropP, 0, 1);
-    drawDivineSlip(pendingDivination, dropP);
-  }
+  hotspots.push({ id: 'tube', x: 205, y: 250, w: 130, h: 210, disabled: Boolean(pendingDivination) || tubeShakeT > 0 });
 
   if (pendingDivination) {
-    uiBtn('accept', 150, 704, 240, 52, '受签入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 21, radius: 14 });
+    uiBtn('accept', 150, 704, 240, 52, '受牌入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 21, radius: 14 });
   }
-  uiBtn('refresh', 150, 764, 240, 44, levelupRefreshed ? '本次进阶已再摇灵签' : '观影再摇一签（秘卷）', {
+  uiBtn('refresh', 150, 764, 240, 44, levelupRefreshed ? '本次进阶已再摇灵牌' : '观影再摇一张（秘卷）', {
     size: 15,
     disabled: levelupRefreshed || tubeShakeT > 0,
     bg: '#233036',
@@ -3299,6 +3378,7 @@ function resetRun() {
   skillFx = [];
   warnings = [];
   wisps.length = 0;
+  hitFx.length = 0;
   sceneryFx.length = 0;
   worldDecor.length = 0;
   comboBannerText = '';
@@ -3356,7 +3436,7 @@ function drawFatal(errText) {
   ctx.font = 'bold 20px sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText('运行出错 WX-V6', 20, 30);
+  ctx.fillText(`运行出错 ${BUILD_LABEL}`, 20, 30);
   ctx.font = '12px monospace';
   ctx.fillStyle = '#ebc878';
   const lines = String(errText || '').split('\n');
