@@ -371,7 +371,7 @@ let hintTimer = 7;
 let tubeShakeT = 0;
 let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V15';
+const BUILD_LABEL = 'WX-V16';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -551,41 +551,71 @@ const GRADE_DEFS = {
   上上: { note: '天赐良机，此签法门效果翻倍' },
 };
 
-let pendingDivination = null; // 当前待受签的签文（摇签后生成）
+let pendingDivination = null; // 当前待受签的签文（= 已选中的那张牌）
+let divCards = []; // 三张独立灵牌（WX-V16：三牌各自不同法门/品级）
 let divPickIndex = -1; // 三张牌中点选的牌（-1 未选）
 let divPickT = -9; // 点选特效起点（uiClock 秒）
 
-function rollDivination() {
-  const roll = Math.random();
-  const evoPool = EVO_UPGRADES.filter((u) => u.canUnlock());
-  if (roll < 0.14 && evoPool.length > 0) {
-    const u = evoPool[Math.floor(Math.random() * evoPool.length)];
-    return { u, grade: '上上' };
-  }
-  const grades = ['中平', '中吉', '上吉', '上上'];
-  const grade = grades[Math.min(grades.length - 1, Math.floor(Math.random() * grades.length))];
-  const pool = upgrades.filter((u) => !u.evo && (!u.canUnlock || u.canUnlock()));
-  const u = pool[Math.floor(Math.random() * pool.length)];
-  return { u, grade };
-}
-
 function resetDivinationUI() {
   pendingDivination = null;
+  divCards = [];
   pendingDivAt = 0;
   tubeShakeT = 0;
   divPickIndex = -1;
   divPickT = -9;
 }
 
+// WX-V16：品位抽取（权重下调高品级：上上仅 6%，三牌同时最多一张）
+const GRADE_POOL = ['上吉', '中吉', '中平'];
+function rollGrade(allowTop) {
+  if (allowTop && Math.random() < 0.06) return '上上';
+  return GRADE_POOL[Math.floor(Math.random() * GRADE_POOL.length)];
+}
+
+// WX-V16：一次摇出三张【互不相同】的灵牌
+// 规则：法门不重复、品位互不相同、最多一张「上上」、上上优先给超武觉醒
+function rollDivinationCards() {
+  const evoPool = EVO_UPGRADES.filter((u) => u.canUnlock());
+  const pool = upgrades.filter((u) => !u.evo && (!u.canUnlock || u.canUnlock()));
+  const cards = [];
+  const rest = pool.slice();
+  for (let i = 0; i < 3; i++) {
+    if (!rest.length) break;
+    const idx = Math.floor(Math.random() * rest.length);
+    const u = rest.splice(idx, 1)[0];
+    // 品位：上上最多一次，其余三档互不相同
+    const used = cards.map((c) => c.grade);
+    let grade = rollGrade(!used.includes('上上'));
+    let guard = 0;
+    while (used.includes(grade) && guard++ < 10) {
+      grade = rollGrade(!used.includes('上上'));
+    }
+    if (used.includes(grade)) {
+      const fallback = ['中吉', '上吉', '中平'].find((g) => !used.includes(g));
+      grade = fallback || '中吉';
+    }
+    // 上上签配超武觉醒（若无超武可解锁则仍为普通法门的双倍效果）
+    if (grade === '上上' && evoPool.length) {
+      const ei = Math.floor(Math.random() * evoPool.length);
+      cards.push({ u: evoPool[ei], grade });
+    } else {
+      cards.push({ u, grade });
+    }
+  }
+  return cards;
+}
+
 function shakeTube() {
-  if (tubeShakeT > 0 || pendingDivination || state !== 'levelup') return;
+  if (tubeShakeT > 0 || divCards.length || state !== 'levelup') return;
   tubeShakeT = 0.68;
   tone(300, 0.06, 'sine', 0.04);
   setTimeout(() => {
-    pendingDivination = rollDivination();
+    divCards = rollDivinationCards(); // WX-V16：三张独立灵牌
+    pendingDivination = null; // 尚未选牌
     pendingDivAt = uiClock;
     tubeShakeT = 0;
-    if (pendingDivination.grade === '上上') {
+    const top = divCards.find((c) => c.grade === '上上');
+    if (top) {
       tone(920, 0.14, 'sine', 0.05);
       showComboBanner('上上灵签 · 天赐良机！');
     }
@@ -593,36 +623,42 @@ function shakeTube() {
 }
 
 function divineHintText() {
-  if (pendingDivination && divPickIndex >= 0) return '已选定法门，点击下方「受牌入阵」';
-  if (pendingDivination) {
+  if (divPickIndex >= 0 && pendingDivination) return '已选定法门，点击下方「受牌入阵」';
+  if (divCards.length) {
     const flipsDone = clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1);
-    return flipsDone >= 1 ? '三张灵牌已翻开，点选一张' : '灵牌翻开中……';
+    return flipsDone >= 1 ? '三张灵牌已翻开 · 点选一张（品级各异）' : '灵牌翻开中……';
   }
   if (tubeShakeT > 0) return '灵牌推演……';
   return '灵牌推演中……';
 }
 
-// 点选第 idx 张牌（0/1/2）：以中牌的签为奖刴，但阶位/文案按所选牌展示
+// 点选第 idx 张牌（0/1/2）：锁定该牌签文（WX-V16：每张牌内容不同）
 function pickCard(idx) {
-  if (!pendingDivination || state !== 'levelup') return;
+  if (!divCards.length || state !== 'levelup') return;
   const flipsDone = clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1);
-  if (flipsDone < 1) return; // 翻牌未完成时不响应
+  if (flipsDone < 1) {
+    // 翻牌未完成：给一声轻响作为反馈，而不是完全无响应
+    tone(220, 0.05, 'sine', 0.02);
+    return;
+  }
   if (idx < 0 || idx > 2 || idx === divPickIndex) return;
   divPickIndex = idx;
+  pendingDivination = divCards[idx];
   divPickT = uiClock; // 点选特效起点：金环冲+四芒星闪+呼吸金光
   tone(560 + idx * 80, 0.08, 'sine', 0.045);
   tone(1120 + idx * 80, 0.14, 'triangle', 0.02);
 }
 
 function acceptPickedCard() {
-  if (!pendingDivination || state !== 'levelup') return;
+  if (!divCards.length || state !== 'levelup') return;
   const flipsDone = clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1);
   if (flipsDone < 1) return; // 翻牌未完成
   if (divPickIndex < 0) {
-    // 兼容冒烟测试旧流程：未点牌时直接受中牌
+    // 兼容冒烟测试旧流程：未点牌时默认受中牌
     divPickIndex = 1;
+    pendingDivination = divCards[1];
   }
-  const d = pendingDivination;
+  const d = pendingDivination || divCards[divPickIndex];
   // 摇签补签宽限：点击/渲染竞态或弹窗态被重置（pendingDivAt 回 0）时，
   // 若距弹窗进入不足 2 秒则把动画起点补回到安全值，避免 flipsDone 恒为 1 导致空引用崩溃
   if (uiClock - pendingDivAt < 0.9) pendingDivAt = Math.max(0, uiClock - 0.9);
@@ -3288,14 +3324,14 @@ function drawLevelupModal() {
   ctx.lineTo(W / 2 + 130, 500);
   ctx.stroke();
 
-  if (tubeShakeT <= 0 && !pendingDivination) shakeTube();
+  if (tubeShakeT <= 0 && !divCards.length) shakeTube();
   const CARD_W = 132;
   const CARD_H = 190;
   const ROW_Y = 280; // WX-V11：下移避开标题区
   const CARD_GAP = 16;
   const ROW_X = (W - CARD_W * 3 - CARD_GAP * 2) / 2; // 三牌整行居中（原公式右牌溢出屏幕被裁）
   const CX = W / 2;
-  const haveDiv = Boolean(pendingDivination);
+  const haveDiv = divCards.length === 3;
   // 摇签进行中（签文未出）时牌堆保持合拢背面；flip 动画一律以签文生成为起点，
   // 真机崩溃根因：pendingDivination 为 null 时 flipBase 仍被算成 1 → 读 .grade 抛错
   const fanP = haveDiv ? clamp((uiClock - pendingDivAt) / 0.3, 0, 1) : 0;
@@ -3358,21 +3394,22 @@ function drawLevelupModal() {
     if (!faceI) {
       drawCardBack(cxI + CARD_W / 2, yI + CARD_H / 2, CARD_W, CARD_H);
     } else {
-      // 牌面：纸底 + 阶名 + 敕印 + 法门名
+      // 牌面：纸底 + 阶名 + 敕印 + 法门名（WX-V16：每张牌用自己的签文）
+      const dc = divCards[i] || pendingDivination;
       ctx.fillStyle = 'rgba(243, 234, 214, 0.12)';
       rr(cxI, yI, CARD_W, CARD_H, 14);
       ctx.fill();
-      ctx.strokeStyle = topColOf(pendingDivination);
+      ctx.strokeStyle = topColOf(dc);
       ctx.lineWidth = 2.5;
       ctx.stroke();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillStyle = topColOf(pendingDivination);
+      ctx.fillStyle = topColOf(dc);
       ctx.font = 'bold 17px serif';
-      ctx.fillText(`${pendingDivination.grade}签`, cxI + CARD_W / 2, yI + 32);
+      ctx.fillText(`${dc.grade}签`, cxI + CARD_W / 2, yI + 32);
       ctx.save();
       ctx.translate(cxI + CARD_W / 2, yI + 78);
-      if (pendingDivination.grade === '上上') setShadow('#ff9b4a', 12);
+      if (dc.grade === '上上') setShadow('#ff9b4a', 12);
       ctx.beginPath();
       ctx.arc(0, 0, 24, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(201, 74, 52, 0.22)';
@@ -3388,10 +3425,10 @@ function drawLevelupModal() {
       ctx.textBaseline = 'alphabetic';
       ctx.fillStyle = '#f3ead6';
       ctx.font = 'bold 18px serif';
-      ctx.fillText(pendingDivination.u ? pendingDivination.u.name : '功德赐福', cxI + CARD_W / 2, yI + 134);
+      ctx.fillText(dc.u ? dc.u.name : '功德赐福', cxI + CARD_W / 2, yI + 134);
       ctx.fillStyle = '#ebc878';
       ctx.font = '12px serif';
-      ctx.fillText(pendingDivination.u ? `【${pendingDivination.u.tag}】` : '【机缘】', cxI + CARD_W / 2, yI + 156);
+      ctx.fillText(dc.u ? `【${dc.u.tag}】` : '【机缘】', cxI + CARD_W / 2, yI + 156);
       ctx.textAlign = 'center';
       ctx.fillStyle = '#8fb8a8';
       ctx.font = '12px serif';
@@ -3405,7 +3442,7 @@ function drawLevelupModal() {
       y: yI - 12 + uiShiftY, // 跟随拱形偏移，不再固定行顶
       w: CARD_W + 16,
       h: CARD_H + 24,
-      disabled: !haveDiv || flipBase < 1,
+      disabled: false, // 翻牌中点击也给反馈（pickCard 内提示），不做硬屏蔽
     });
   }
   // 大牌面展示（点选后放大确认详情）
@@ -4104,8 +4141,10 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     spritesTotal: Object.keys(sprites).length,
     nanFixes,
     joystick: { active: joystick.touchId !== null, vec: { x: joystick.vec.x, y: joystick.vec.y } },
-    pendingDiv: Boolean(pendingDivination),
+    pendingDiv: divCards.length > 0,
     divPick: divPickIndex,
+    divGrades: divCards.map((c) => c.grade),
+    divNames: divCards.map((c) => (c.u ? c.u.name : '功德赐福')),
     shake: Math.round(shake * 10) / 10,
   }),
   debug: {

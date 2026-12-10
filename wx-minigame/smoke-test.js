@@ -198,6 +198,11 @@ async function main() {
   tapL(270, 320); // 点签筒（WX-V11 热点随卡行下移）
   await new Promise((r) => setTimeout(r, 780));
   stepMany(54);
+  s = P();
+  check('WX-V16：三张灵牌已生成', Array.isArray(s.divGrades) && s.divGrades.length === 3, `grades=${JSON.stringify(s.divGrades)}`);
+  check('WX-V16：三牌法门互不相同', new Set(s.divNames).size === 3, `names=${JSON.stringify(s.divNames)}`);
+  check('WX-V16：三牌品级互不相同', new Set(s.divGrades).size === 3, `grades=${JSON.stringify(s.divGrades)}`);
+  check('WX-V16：最多一张上上签', s.divGrades.filter((g) => g === '上上').length <= 1, `grades=${JSON.stringify(s.divGrades)}`);
   tapL(108, 383); // 点选左牌（行首牌心：ROW_X 42 + 66 = 108，行心 y ≈ 375+8）
   s = P();
   check('点选左牌后 divPick 生效', s.divPick === 0, `divPick=${s.divPick}`);
@@ -336,7 +341,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V15' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V16' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);

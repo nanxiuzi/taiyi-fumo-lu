@@ -1143,14 +1143,15 @@ let hitFx = []; // 攻击特效命中火花（十字星）
 
   function drawDivination() {
     const readyEvo = EVO_UPGRADES.find((e) => e.canUnlock());
-    if (readyEvo && Math.random() < 0.14) {
+    if (readyEvo && Math.random() < 0.06) {
       return { u: readyEvo, grade: '上上' };
     }
     const pool = [...upgrades].sort(() => Math.random() - 0.5);
     if (!pool.length) return { merit: 45, grade: '中平' };
     const u = pool[0];
+    // WX-V16 同步：下调高品级概率（上上 6% / 上吉 22% / 中吉 30% / 中平 42%）
     const r = Math.random();
-    const grade = r < 0.09 ? '上上' : r < 0.28 ? '上吉' : r < 0.55 ? '中吉' : '中平';
+    const grade = r < 0.06 ? '上上' : r < 0.28 ? '上吉' : r < 0.58 ? '中吉' : '中平';
     return { u, grade, merit: grade === '中平' ? 45 : 0 };
   }
 
