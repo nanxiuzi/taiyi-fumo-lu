@@ -371,7 +371,7 @@ let hintTimer = 7;
 let tubeShakeT = 0;
 let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V16';
+const BUILD_LABEL = 'WX-V17';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -404,8 +404,8 @@ const player = {
   moving: false,
   walkAnim: 0,
   speed: 215,
-  damage: 22,
-  interval: 0.56,
+  damage: 26, // WX-V17：单发伤害 22→26（每发更有分量）
+  interval: 0.62, // WX-V17：攻速微降（1.79→1.61 发/秒，弹幕更清爽）
   cool: 0,
   count: 1,
   spread: 0.16,
@@ -448,8 +448,19 @@ let wisps = Array.from({ length: 46 }, () => ({
   phase: rand(0, Math.PI * 2),
 }));
 
+// WX-V17：符箓数上限（防止后期满屏）。超出上限的部分转化为伤害成长。
+const COUNT_CAP = 12;
+function grantCount(n) {
+  const room = Math.max(0, COUNT_CAP - player.count);
+  const add = Math.min(n, room);
+  player.count += add;
+  const overflow = n - add;
+  if (overflow > 0) player.damage += overflow * 3; // 溢出：每多 1 符筙 +3 伤害
+  return add;
+}
+
 const upgrades = [
-  { id: 'wulei', name: '五雷散', tag: '弹道', desc: '每次多发 2 枚雷符，伤害 +3', glyph: '雷', apply: () => { player.count += 2; player.damage += 3; } },
+  { id: 'wulei', name: '五雷散', tag: '弹道', desc: '每次多发 2 枚雷符，伤害 +3', glyph: '雷', apply: () => { grantCount(2); player.damage += 3; } },
   { id: 'blade', name: '剑气回环', tag: '剑修', desc: '获得 2 柄环绕飞剑自动斩妖', glyph: '剑', apply: () => { player.blade += 2; } },
   { id: 'lightning', name: '掌心雷', tag: '雷法', desc: '每 5 秒降下天雷轰击全场', glyph: '电', apply: () => { player.lightning += 1; } },
   { id: 'fireRain', name: '火符雨', tag: '火法', desc: '每 4 秒召唤爆裂火符轰炸', glyph: '火', apply: () => { player.fireRain += 1; } },
@@ -555,6 +566,8 @@ let pendingDivination = null; // 当前待受签的签文（= 已选中的那张
 let divCards = []; // 三张独立灵牌（WX-V16：三牌各自不同法门/品级）
 let divPickIndex = -1; // 三张牌中点选的牌（-1 未选）
 let divPickT = -9; // 点选特效起点（uiClock 秒）
+let divQueuedPick = -1; // WX-V17：翻牌未完成时预约的点选，翻完自动生效
+let acceptQueued = false; // WX-V17：翻牌未完成时预约的「受牌入阵」
 
 function resetDivinationUI() {
   pendingDivination = null;
@@ -563,6 +576,8 @@ function resetDivinationUI() {
   tubeShakeT = 0;
   divPickIndex = -1;
   divPickT = -9;
+  divQueuedPick = -1;
+  acceptQueued = false;
 }
 
 // WX-V16：品位抽取（权重下调高品级：上上仅 6%，三牌同时最多一张）
@@ -635,13 +650,16 @@ function divineHintText() {
 // 点选第 idx 张牌（0/1/2）：锁定该牌签文（WX-V16：每张牌内容不同）
 function pickCard(idx) {
   if (!divCards.length || state !== 'levelup') return;
+  if (idx < 0 || idx > 2) return;
   const flipsDone = clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1);
   if (flipsDone < 1) {
-    // 翻牌未完成：给一声轻响作为反馈，而不是完全无响应
+    // WX-V17：翻牌动画未完成时的点击不再丢弃，先“预约”下来，翻完自动生效
+    divQueuedPick = idx;
     tone(220, 0.05, 'sine', 0.02);
     return;
   }
-  if (idx < 0 || idx > 2 || idx === divPickIndex) return;
+  divQueuedPick = -1;
+  if (idx === divPickIndex) return;
   divPickIndex = idx;
   pendingDivination = divCards[idx];
   divPickT = uiClock; // 点选特效起点：金环冲+四芒星闪+呼吸金光
@@ -652,7 +670,13 @@ function pickCard(idx) {
 function acceptPickedCard() {
   if (!divCards.length || state !== 'levelup') return;
   const flipsDone = clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1);
-  if (flipsDone < 1) return; // 翻牌未完成
+  if (flipsDone < 1) {
+    // WX-V17：翻牌未完成时不静默丢弃，记下意图，翻完自动受牌
+    acceptQueued = true;
+    tone(300, 0.05, 'sine', 0.02);
+    return;
+  }
+  acceptQueued = false;
   if (divPickIndex < 0) {
     // 兼容冒烟测试旧流程：未点牌时默认受中牌
     divPickIndex = 1;
@@ -865,7 +889,7 @@ function shoot() {
 function damagePlayer(amt) {
   if (player.invuln > 0 || state !== 'playing') return;
   player.hp -= amt;
-  player.invuln = 0.45;
+  player.invuln = 0.55; // WX-V17：受击无敌 0.45→0.55（被围时多撑一会）
   shake = 6;
   burst(player.x, player.y, '#ff8a72', 12);
   if (player.hp <= 0) {
@@ -1418,7 +1442,7 @@ function update(dt) {
     }
 
     if (Math.hypot(e.x - player.x, e.y - player.y) < e.r + player.r - 2) {
-      damagePlayer(e.kind === 'boss' ? 18 : 10);
+      damagePlayer(e.kind === 'boss' ? 15 : 8); // WX-V17：接触伤害下调
       if (state !== 'playing') return;
     }
   }
@@ -3238,64 +3262,86 @@ function topColOf(d) {
 }
 
 // 牌面（翻转后）：居中版式：阶名 → 敕印 → 法门名 → 描述
+// WX-V17：选中确认面板——改为「签条」样式，与小牌（方牌）明确区分，避免牌中套牌
 function drawCardFace(d, revealP) {
+  if (!d) return; // 防未选牌时读空
   const topCol = topColOf(d);
-  const cardH = 190;
-  const cardY = 268;
+  const isBest = d.grade === '上上' && d.u && !d.u.evo;
+  const bx = 72;
+  const bw = W - 144; // 396
+  const by = 490;
+  const bh = 172;
   const cx = W / 2;
   ctx.save();
+  // 弹性展开：从中线纵向撑开
   const sq = Math.max(0.04, revealP);
-  ctx.translate(cx, cardY + cardH / 2);
+  ctx.translate(cx, by + bh / 2);
   ctx.scale(sq, 1);
-  ctx.translate(-cx, -(cardY + cardH / 2));
-  // 底
-  ctx.fillStyle = 'rgba(18, 49, 45, 0.92)';
-  rr(-12, cardY - 12, 324, cardH + 24, 16);
+  ctx.translate(-cx, -(by + bh / 2));
+
+  // 签条底：顶部微亮的纸色，比弹窗卷轴明显浅一阶
+  const g = ctx.createLinearGradient(0, by, 0, by + bh);
+  g.addColorStop(0, 'rgba(38, 62, 62, 0.97)');
+  g.addColorStop(1, 'rgba(22, 42, 44, 0.97)');
+  ctx.fillStyle = g;
+  rr(bx, by, bw, bh, 10);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(235, 200, 120, 0.5)';
-  ctx.lineWidth = 1.5;
+  // 外框：品级色 + 上上额外金光
+  if (isBest) setShadow('#ffb04a', 16);
+  ctx.strokeStyle = topCol;
+  ctx.lineWidth = isBest ? 2.2 : 1.6;
+  rr(bx, by, bw, bh, 10);
   ctx.stroke();
+  setShadow('rgba(0,0,0,0)', 0); // 清阴影，避免后续文字被晕开
+
+  // 左侧竖栏：品级（朱砂底白字）
+  const tagW = 46;
+  ctx.fillStyle = 'rgba(160, 52, 40, 0.85)';
+  rr(bx + 8, by + 10, tagW, bh - 20, 6);
+  ctx.fill();
+  ctx.fillStyle = '#fff4e0';
+  ctx.font = 'bold 18px serif';
   ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = topCol;
-  ctx.font = 'bold 17px serif';
-  ctx.fillText(`${d.grade}签`, cx, cardY + 26);
-  const stampS = 0.55 + 0.45 * revealP;
-  ctx.save();
-  ctx.translate(cx, cardY + 74);
-  ctx.scale(stampS, stampS);
-  if (d.grade === '上上' && revealP > 0.45 && revealP < 0.8) setShadow('#ff9b4a', 20);
-  ctx.beginPath();
-  ctx.arc(0, 0, 26, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(201, 74, 52, 0.22)';
-  ctx.fill();
-  ctx.strokeStyle = '#e05a3c';
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-  ctx.fillStyle = '#ffdca8';
-  ctx.font = 'bold 24px serif';
   ctx.textBaseline = 'middle';
-  ctx.fillText('敕', 0, 1);
-  ctx.restore();
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#f3ead6';
-  ctx.font = 'bold 21px serif';
-  ctx.fillText(d.u ? (d.u.evo ? `${d.u.name} · 超武觉醒` : d.u.name) : '功德赐福', cx, cardY + 126);
+  const gradeChars = d.grade.split('');
+  gradeChars.forEach((ch, i) => {
+    ctx.fillText(ch, bx + 8 + tagW / 2, by + bh / 2 - (gradeChars.length - 1) * 12 + i * 24);
+  });
+
+  // 右侧内容区
+  const tx = bx + tagW + 24;
+  ctx.textAlign = 'left';
+  // 法门名（超长自动缩字号）
+  ctx.fillStyle = '#f6ecd8';
+  const rawName = d.u ? (d.u.evo ? `${d.u.name}·超武觉醒` : d.u.name) : '功德赐福';
+  let nameSize = 22;
+  ctx.font = `bold ${nameSize}px serif`;
+  while (ctx.measureText(rawName).width > bw - tagW - 36 && nameSize > 14) {
+    nameSize -= 1;
+    ctx.font = `bold ${nameSize}px serif`;
+  }
+  ctx.fillText(rawName, tx, by + 34);
+
+  // 标签
   ctx.fillStyle = '#ebc878';
   ctx.font = '12px serif';
-  ctx.fillText(d.u ? `【${d.u.tag}】` : '【机缘】', cx, cardY + 148);
+  ctx.fillText(d.u ? `【${d.u.tag}】` : '【机缘】', tx, by + 54);
+
+  // 描述（最多两行，底部留白绝不越界）
   ctx.fillStyle = '#cfe0d8';
   ctx.font = '13px serif';
-  const descLines = wrapLines(
-    d.u
-      ? d.grade === '上上' && !d.u.evo
-        ? `${d.u.desc}（上上签 · 效果双倍）`
-        : d.u.desc
-      : `此签未能感应法门，获得功德 +${d.merit} 安抚道心`,
-    300,
-    '13px serif'
-  );
-  descLines.slice(0, 2).forEach((ln, li) => ctx.fillText(ln, cx, cardY + 170 + li * 19));
+  const descText = d.u
+    ? d.grade === '上上' && !d.u.evo
+      ? `${d.u.desc}（上上签 · 效果双倍）`
+      : d.u.desc
+    : `未感应法门，获得功德 +${d.merit} 安抚道心`;
+  const descLines = wrapLines(descText, bw - tagW - 30, '13px serif');
+  descLines.slice(0, 2).forEach((ln, li) => ctx.fillText(ln, tx, by + 82 + li * 20));
+
+  // 底部：确认提示
+  ctx.fillStyle = isBest ? '#ffcf7a' : 'rgba(159, 216, 192, 0.9)';
+  ctx.font = '12px serif';
+  ctx.fillText(isBest ? '上上灵签 · 受之双倍加持' : '受之可入阵 · 亦可改选他牌', tx, by + bh - 16);
   ctx.restore();
 }
 
@@ -3316,12 +3362,13 @@ function drawLevelupModal() {
   ctx.fillText(divineHintText(), W / 2, 214);
 
   // 牌行下方：太极仪盘底纹 + 分隔细线（WX-V15 弹窗视觉统一）
-  drawBaguaGlyph(W / 2, 560, 96, 0.26);
+  // WX-V17：选牌后该区域让给大牌面详情，仅未选时画仪盘
+  if (divPickIndex < 0) drawBaguaGlyph(W / 2, 560, 96, 0.26);
   ctx.strokeStyle = 'rgba(235,200,120,0.25)';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(W / 2 - 130, 500);
-  ctx.lineTo(W / 2 + 130, 500);
+  ctx.moveTo(W / 2 - 130, 476);
+  ctx.lineTo(W / 2 + 130, 476);
   ctx.stroke();
 
   if (tubeShakeT <= 0 && !divCards.length) shakeTube();
@@ -3339,6 +3386,23 @@ function drawLevelupModal() {
   const flipBase = haveDiv ? clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1) : 0;
   const squeeze = Math.abs(Math.cos(Math.PI * flipBase));
   const spread = 38 + 58 * easeF;
+  // WX-V17：翻牌动画刚完成时，兑现用户提前点下的“预约选牌”
+  if (haveDiv && divQueuedPick >= 0 && flipBase >= 1) {
+    const q = divQueuedPick;
+    divQueuedPick = -1;
+    if (q !== divPickIndex) {
+      divPickIndex = q;
+      pendingDivination = divCards[q];
+      divPickT = uiClock;
+      tone(560 + q * 80, 0.08, 'sine', 0.045);
+      tone(1120 + q * 80, 0.14, 'triangle', 0.02);
+    }
+    // 若用户提前点了受牌入阵，选牌落实后立即兑现
+    if (acceptQueued) {
+      acceptQueued = false;
+      acceptPickedCard();
+    }
+  }
   for (let i = 0; i < 3; i++) {
     const cxI = ROW_X + i * (CARD_W + CARD_GAP);
     const off = (i === 1 ? -10 : 8) * easeF; // 中牌微拱（原 ±30 竖向错落导致三牌文字行互相穿插）
@@ -3445,15 +3509,23 @@ function drawLevelupModal() {
       disabled: false, // 翻牌中点击也给反馈（pickCard 内提示），不做硬屏蔽
     });
   }
-  // 大牌面展示（点选后放大确认详情）
+  // 大牌面展示（点选后展开确认详情）
+  // WX-V17：展开动画以“点选时刻 divPickT”为起点（原用 pendingDivAt+1.1，选牌后还要等 1.1 秒
+  // 且 sq 最小 0.04 → 用户只看到一条 16px 细缝，误以为弹窗坏了）
   if (haveDiv && divPickIndex >= 0) {
-    drawCardFace(pendingDivination, clamp((uiClock - pendingDivAt - 1.1) / 0.4, 0, 1));
+    drawCardFace(pendingDivination, clamp((uiClock - divPickT) / 0.32, 0, 1));
   }
   // 签筒热点（shakeTube 仍由 refresh 广告兜底触发）
   hotspots.push({ id: 'tube', x: W / 2 - 60, y: 260 + uiShiftY, w: 120, h: 200, disabled: Boolean(pendingDivination) || tubeShakeT > 0 });
 
   if (haveDiv && flipBase >= 1) {
     uiBtn('accept', 150, 704, 240, 52, '受牌入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 21, radius: 14 });
+  }
+  // WX-V17：翻牌完成后兑现“预约受牌”（用户提前点了受牌，但没选牌则默认中牌）
+  if (haveDiv && acceptQueued && flipBase >= 1) {
+    acceptQueued = false;
+    acceptPickedCard();
+    return;
   }
   uiBtn('refresh', 150, 764, 240, 44, levelupRefreshed ? '本次进阶已再推演灵牌' : '观影再推演一次（秘卷）', {
     size: 15,
@@ -4143,8 +4215,13 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     joystick: { active: joystick.touchId !== null, vec: { x: joystick.vec.x, y: joystick.vec.y } },
     pendingDiv: divCards.length > 0,
     divPick: divPickIndex,
+    uiClock: Math.round(uiClock * 100) / 100, // 调试：UI 时钟
+    pendingDivAt: Math.round(pendingDivAt * 100) / 100, // 调试：摇签动画起点
+    flipDone: Math.round(clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1) * 100) / 100, // 调试：翻牌完成度
     divGrades: divCards.map((c) => c.grade),
     divNames: divCards.map((c) => (c.u ? c.u.name : '功德赐福')),
+    hitDiag: lastHitDiag, // 调试：最近一次命中的热点 id（或落点坐标）
+    touchDiag: lastTouchDiag,
     shake: Math.round(shake * 10) / 10,
   }),
   debug: {

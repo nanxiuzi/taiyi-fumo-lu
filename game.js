@@ -547,8 +547,8 @@ window.addEventListener('unhandledrejection', (e) => {
     moving: false,
     walkAnim: 0,
     speed: 215,
-    damage: 22,
-    interval: 0.56,
+    damage: 26, // WX-V17
+    interval: 0.62, // WX-V17
     cool: 0,
     count: 1,
     spread: 0.16,
@@ -587,8 +587,19 @@ let hitFx = []; // 攻击特效命中火花（十字星）
     phase: rand(0, Math.PI * 2),
   }));
 
-  const upgrades = [
-    { id: 'wulei', name: '五雷散', tag: '弹道', desc: '每次多发 2 枚雷符，伤害 +3', glyph: '雷', apply: () => { player.count += 2; player.damage += 3; } },
+  // WX-V17：符箓数上限（超出部分转化为伤害）
+const COUNT_CAP = 12;
+function grantCount(n) {
+  const room = Math.max(0, COUNT_CAP - player.count);
+  const add = Math.min(n, room);
+  player.count += add;
+  const overflow = n - add;
+  if (overflow > 0) player.damage += overflow * 3;
+  return add;
+}
+
+const upgrades = [
+    { id: 'wulei', name: '五雷散', tag: '弹道', desc: '每次多发 2 枚雷符，伤害 +3', glyph: '雷', apply: () => { grantCount(2); player.damage += 3; } },
     { id: 'blade', name: '剑气回环', tag: '剑修', desc: '获得 2 柄环绕飞剑自动斩妖', glyph: '剑', apply: () => { player.blade += 2; } },
     { id: 'lightning', name: '掌心雷', tag: '雷法', desc: '每 5 秒降下天雷轰击全场', glyph: '电', apply: () => { player.lightning += 1; } },
     { id: 'fireRain', name: '火符雨', tag: '火法', desc: '每 4 秒召唤爆裂火符轰炸', glyph: '火', apply: () => { player.fireRain += 1; } },
@@ -879,8 +890,8 @@ let hitFx = []; // 攻击特效命中火花（十字星）
       moving: false,
       walkAnim: 0,
       speed: 215 + bonusSpd,
-      damage: 22 + bonusAtk,
-      interval: 0.56,
+      damage: 26 + bonusAtk, // WX-V17：单发伤害 22→26
+      interval: 0.62, // WX-V17：攻速微降
       cool: 0,
       count: 1,
       spread: 0.16,
@@ -1538,7 +1549,7 @@ let hitFx = []; // 攻击特效命中火花（十字星）
   function damagePlayer(amount) {
     if (player.invuln > 0) return;
     player.hp -= amount;
-    player.invuln = 0.45;
+    player.invuln = 0.55; // WX-V17：受击无敌延长
     shake = 6;
     burst(player.x, player.y, '#d95a44', 8);
     tone(180, 0.1, 'sawtooth', 0.045);
@@ -1915,7 +1926,7 @@ let hitFx = []; // 攻击特效命中火花（十字星）
       }
 
       if (Math.hypot(e.x - player.x, e.y - player.y) < e.r + player.r - 2) {
-        damagePlayer(e.kind === 'boss' ? 18 : 10);
+        damagePlayer(e.kind === 'boss' ? 15 : 8); // WX-V17：接触伤害下调
         if (state !== 'playing') return;
       }
     }
