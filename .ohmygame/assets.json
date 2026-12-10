@@ -70,6 +70,48 @@
       "path": ".ohmygame/local/references/image-6.png",
       "origin": "uploaded",
       "purpose": "reference"
+    },
+    "a38a87c0-d9c7-4a92-a114-b20ae7b1677d": {
+      "name": "1ef5b915539f0cae63b142ec13d3f1a4.jpg",
+      "path": ".ohmygame/local/references/1ef5b915539f0cae63b142ec13d3f1a4.jpg",
+      "origin": "uploaded",
+      "purpose": "reference"
+    },
+    "591d7fd4-9992-45ec-9b0c-37c6e12254eb": {
+      "name": "2c43f3c2675fed14bd05628342a4fa54.png",
+      "path": ".ohmygame/local/references/2c43f3c2675fed14bd05628342a4fa54.png",
+      "origin": "uploaded",
+      "purpose": "reference"
+    },
+    "cc6ccd10-ceb1-4827-976b-40874f6258e1": {
+      "name": "0c7877550f631cdcbd9dc55490d400e3.png",
+      "path": ".ohmygame/local/references/0c7877550f631cdcbd9dc55490d400e3.png",
+      "origin": "uploaded",
+      "purpose": "reference"
+    },
+    "abd27d62-0764-4ec8-a230-697b8384aa80": {
+      "name": "Agent playtest 2026-12-10 15-13-51.mp4",
+      "path": ".ohmygame/media/imported/Agent playtest 2026-12-10 15-13-51.mp4",
+      "origin": "uploaded",
+      "purpose": "asset"
+    },
+    "672d569a-665d-490e-ae94-c0663e2324ac": {
+      "name": "video-strip-8278ff97-b426-4367-bce2-ca82fbe698df.zip",
+      "path": ".ohmygame/media/generated/video-strip-8278ff97-b426-4367-bce2-ca82fbe698df.zip",
+      "origin": "generated",
+      "purpose": "asset"
+    },
+    "d26ba110-ae42-4bb5-b47d-4847819e32ca": {
+      "name": "3317e9f74f7cff60c129481b747a4cd7.jpg",
+      "path": ".ohmygame/local/references/3317e9f74f7cff60c129481b747a4cd7.jpg",
+      "origin": "uploaded",
+      "purpose": "reference"
+    },
+    "b73cbce8-b111-42bf-b6b5-7853500c7e82": {
+      "name": "200c80b5a671a6c298815fbedf8bb34e.jpg",
+      "path": ".ohmygame/local/references/200c80b5a671a6c298815fbedf8bb34e.jpg",
+      "origin": "uploaded",
+      "purpose": "reference"
     }
   }
 }

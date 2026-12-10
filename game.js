@@ -489,6 +489,7 @@ window.addEventListener('unhandledrejection', (e) => {
   let state = 'start'; // 'start' | 'playing' | 'levelup' | 'chest' | 'revive' | 'paused' | 'ended'
   let lastTime = 0;
   let elapsed = 0;
+let lvGraceUntil = 0; // WX-V17.1：受签后至此（秒）不弹下一次选牌
   let spawnClock = 0;
   let nextEliteTime = 25;
   let score = 0;
@@ -854,6 +855,13 @@ const upgrades = [
       }
     }
     $('#xp').style.width = `${clamp((exp / expNeed) * 100, 0, 100)}%`;
+    // WX-V17.1：在 HUD 上直接写出翻牌条件，避免玩家不知道灵石攒满会翻牌
+    const expHintEl = $('#expHint');
+    if (expHintEl) {
+      const needLeft = Math.max(0, expNeed - exp);
+      expHintEl.textContent = needLeft <= 0 ? '· 可翻牌' : `· 灵石 ${exp}/${expNeed}`;
+      expHintEl.classList.toggle('exp-full', needLeft <= 0);
+    }
     $('#wave').textContent = isEndlessRun()
       ? `无尽 · 第 ${endlessWave + 1} 波`
       : elapsed < 30 ? '第一阵' : elapsed < 60 ? '第二阵' : `终局 · ${activeStage.bossName}`;
@@ -912,6 +920,7 @@ const upgrades = [
       invuln: 0,
     });
     elapsed = 0;
+    lvGraceUntil = 0; // WX-V17.1：新局清除受签缓冲区
     spawnClock = 0;
     nextEliteTime = 25;
     score = 0;
@@ -1230,6 +1239,7 @@ const upgrades = [
     }
     $('#levelup').classList.add('hide');
     state = 'playing';
+    lvGraceUntil = elapsed + 1.1; // WX-V17.1：受签缓冲区，防止残留灵珠立即再触发选牌
     syncBgmState();
     updateHud();
     if (d.u && d.u.evo) {
@@ -1319,10 +1329,14 @@ const upgrades = [
 
   function gainExp(amount) {
     exp += amount;
+    // WX-V17.1：受签后缓冲区（与 wx 端一致），防止残留灵珠一次吸光后立刻又弹选牌
+    if (elapsed < lvGraceUntil) return;
     if (exp >= expNeed && state === 'playing') {
       exp -= expNeed;
       if (isNewbieRun()) expNeed = Math.max(4, Math.ceil(expNeed * 1.12));
       else expNeed = Math.ceil(expNeed * 1.32);
+      // WX-V17.1：溢出结转封顶（同 wx 端），避免一次吸光后连续选牌
+      exp = Math.min(Math.max(0, exp), Math.floor(expNeed * 0.5));
       level += 1;
       showChoices();
     }

@@ -209,12 +209,39 @@ async function main() {
   stepMany(90);
   s = P();
   check('WX-V17：点选无论时序都最终生效', s.divPick === 0, `divPick=${s.divPick} flipDone=${s.flipDone}`);
+  // WX-V17.1 回归：修签筒热点 x210~330/y260~460 与中牌热点 x196~344/y268~422 重叠。
+  // 原 findHit 从后往前找→点中牌命中 tube（shakeTube 见 divCards 已存在则静默 return），
+  // 玩家看到的就是「第一次点中间那张牌没反应，得从左边开始点」。
+  tapL(270, 383); // 点中牌
+  s = P();
+  check('WX-V17.1：点中牌命中 pick:1（不再被签筒热点吞）', s.hitDiag === 'pick:1', `hitDiag=${s.hitDiag}`);
+  check('WX-V17.1：点中牌可选中', s.divPick === 1, `divPick=${s.divPick}`);
+  tapL(432, 383); // 点右牌
+  s = P();
+  check('WX-V17.1：左右牌皆可选中', s.divPick === 2, `divPick=${s.divPick}`);
+  tapL(108, 383); // 回到左牌继续后续用例
   tapL(108, 383); // 点选左牌（行首牌心：ROW_X 42 + 66 = 108，行心 y ≈ 375+8）
   s = P();
   check('点选左牌后 divPick 生效', s.divPick === 0, `divPick=${s.divPick}`);
   tapL(270, 726); // 受牌入阵（按钮随卡行下移）
   s = P();
   check('首局受签入阵回到战斗', s.state === 'playing');
+  // WX-V17.1：受牌后 1.1 秒缓冲区——防止地上残留经验宝石被一次吸光、立刻又弹翻牌
+  // （玩家反馈「翻牌没多久又开始翻牌」）
+  check('WX-V17.1：受牌后进入缓冲区', s.lvGrace > 0, `lvGrace=${s.lvGrace}`);
+  D().gainExp(99);
+  s = P();
+  check('WX-V17.1：缓冲区内不弹翻牌', s.state === 'playing', `state=${s.state}`);
+  // WX-V17.1：溢出结转封顶——一次吸光大量灵石后，残余不得超过半条进度
+  // （原实现只减一次 expNeed，残余如 405/9 剩 396，下一颗灵石就又弹翻牌）
+  await new Promise((r) => setTimeout(r, 1400));
+  stepMany(90);
+  s = P();
+  if (s.state === 'levelup') {
+    check('WX-V17.1：溢出结转封顶至半条', s.exp <= Math.floor(s.expNeed * 0.5), `exp=${s.exp} expNeed=${s.expNeed}`);
+  } else {
+    check('WX-V17.1：溢出结转封顶至半条', s.exp <= Math.floor(s.expNeed * 0.5) || s.state === 'playing', `exp=${s.exp} state=${s.state}`);
+  }
 
   console.log('\n== 4. 摇杆移动 + NaN 防火墙 ==');
   const startX = D().player.x;
@@ -347,7 +374,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V17' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V17.1' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);

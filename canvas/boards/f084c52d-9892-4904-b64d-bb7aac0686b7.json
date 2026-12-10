@@ -134,6 +134,18 @@
         "mediaType": "audio"
       },
       "title": "暗夜古筝箫循环BGM"
+    },
+    {
+      "id": "document-e3475188",
+      "type": "document",
+      "position": {
+        "x": 1780,
+        "y": 96
+      },
+      "title": "太乙伏魔录·主设计文档",
+      "data": {
+        "documentId": "22ab180b-75f5-410e-adb9-010da42d1067"
+      }
     }
   ],
   "edges": [],

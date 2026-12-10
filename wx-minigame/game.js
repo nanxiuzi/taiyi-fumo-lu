@@ -370,8 +370,9 @@ let comboBannerText = '';
 let hintTimer = 7;
 let tubeShakeT = 0;
 let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
+let lvGraceUntil = 0; // WX-V17.1：受牌后至此前不弹下一次翻牌
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V17';
+const BUILD_LABEL = 'WX-V17.1';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -638,10 +639,10 @@ function shakeTube() {
 }
 
 function divineHintText() {
-  if (divPickIndex >= 0 && pendingDivination) return '已选定法门，点击下方「受牌入阵」';
+  if (divPickIndex >= 0 && pendingDivination) return '已选定法门 · 点下方「受牌入阵」继续';
   if (divCards.length) {
     const flipsDone = clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1);
-    return flipsDone >= 1 ? '三张灵牌已翻开 · 点选一张（品级各异）' : '灵牌翻开中……';
+    return flipsDone >= 1 ? '三张灵牌已翻开 · 任点一张选中' : '灵牌翻开中……';
   }
   if (tubeShakeT > 0) return '灵牌推演……';
   return '灵牌推演中……';
@@ -703,6 +704,10 @@ function acceptPickedCard() {
     showComboBanner(`功德 +${d.merit}`);
   }
   state = 'playing';
+  // WX-V17.1：受牌后缓冲区。
+  // 根因：受牌瞬间地上残留的经验宝石被一次吸光，叠满 expNeed 立刻又开一次翻牌，
+  // 玩家看到的就是「翻牌没多久又开始翻牌」，完全来不及反应。
+  lvGraceUntil = uiClock + 1.1;
   syncBgmState();
   playSfx('cast', 660, 0.1);
 }
@@ -742,12 +747,19 @@ function closeChest() {
 
 function gainExp(n) {
   exp += n;
+  // WX-V17.1：受牌后 1.1 秒内不触发下一次翻牌（经验照收，但不弹窗）
+  if (uiClock < lvGraceUntil) return;
   if (exp >= expNeed) {
     exp -= expNeed;
     level += 1;
     // 新手期放缓曲线（1.12 vs 1.32）：前 3 局升级频率提升约 40%
     if (isNewbieRun()) expNeed = Math.max(4, Math.round(expNeed * 1.12));
     else expNeed = Math.round(expNeed * 1.32);
+    // WX-V17.1：溢出结转封顶。
+    // 根因：受牌后灵石被一次吸光时 exp 可能远超 expNeed（如 405/9），
+    // 只减一次后还剩 396，下一颗灵石就又弹翻牌，表现为「翻牌没多久又开始翻牌」。
+    // 现只结转半条进度，保证至少再攒半条才翻下一张。
+    exp = Math.min(Math.max(0, exp), Math.floor(expNeed * 0.5));
     spawnAccel += 0.04;
     state = 'levelup';
     levelupRefreshed = false;
@@ -2673,17 +2685,33 @@ function drawHud() {
   ctx.font = '12px serif';
   ctx.fillText(`气血 ${Math.max(0, Math.ceil(player.hp))}/${Math.ceil(player.maxHp)}${player.crit > 0.09 ? ` · 暴击 ${Math.round(player.crit * 100)}%` : ''}`, hpX, 58);
 
-  // 经验条
+  // 经验条（WX-V17.1：加高 + 文字提示，原 5px 纯色条无文字，
+  // 玩家根本不知道攒经验能翻牌，也不知道离下次翻牌还差多少）
+  // 行高重排：血条 30~43 / 气血文字 58 / 灵石条 62~68 / 波次 82
+  const expPct = clamp(exp / expNeed, 0, 1);
+  const expTxtW = 152;
+  const expBarW = Math.max(56, hpW - expTxtW);
   ctx.fillStyle = 'rgba(10, 20, 24, 0.9)';
-  ctx.fillRect(hpX, 52, hpW, 5);
-  ctx.fillStyle = '#6bc0a0';
-  ctx.fillRect(hpX, 52, hpW * clamp(exp / expNeed, 0, 1), 5);
+  rr(hpX, 62, expBarW, 7, 3.5);
+  ctx.fill();
+  ctx.fillStyle = expPct >= 0.85 ? '#ffe48f' : '#6bc0a0';
+  if (expPct > 0.01) {
+    rr(hpX + 1, 63, Math.max(2, (expBarW - 2) * expPct), 5, 2.5);
+    ctx.fill();
+  }
+  // 灵石计数 + 距离下次翻牌所需：直接把「翻牌条件」写在常驻 HUD 上
+  ctx.fillStyle = expPct >= 0.85 ? '#ffe48f' : 'rgba(159, 216, 192, 0.92)';
+  ctx.font = '11px serif';
+  ctx.textAlign = 'right';
+  const needLeft = Math.max(0, expNeed - exp);
+  ctx.fillText(needLeft <= 0 ? '灵石已满 · 可翻牌' : `灵石 ${exp}/${expNeed}`, W - 18, 69);
+  ctx.textAlign = 'left';
 
   // 波次说明（血条行下方，原 66 与血量文字重叠）
   ctx.fillStyle = '#b8c4c0';
   ctx.font = '12px serif';
   ctx.textAlign = 'left';
-  ctx.fillText(waveText(), hpX, 80);
+  ctx.fillText(waveText(), hpX, 86);
 
   // 音效 / 暂停按钮
   iconBtn('sound', W - 100, 10, 38, muted ? '静' : '音', muted);
@@ -3357,9 +3385,13 @@ function drawLevelupModal() {
   ctx.fillStyle = '#f3ead6';
   ctx.font = 'bold 30px serif';
   ctx.fillText('翻牌问道', W / 2, 184);
+  // WX-V17.1：说清楚“为什么弹窗”，消除“怎么又翻了”的困惑
+  ctx.fillStyle = 'rgba(235, 200, 120, 0.62)';
+  ctx.font = '12px serif';
+  ctx.fillText(`第 ${level} 层 · 集满 ${expNeed} 枚灵石可翻一次`, W / 2, 202);
   ctx.fillStyle = '#9fd8c0';
   ctx.font = '15px serif';
-  ctx.fillText(divineHintText(), W / 2, 214);
+  ctx.fillText(divineHintText(), W / 2, 224);
 
   // 牌行下方：太极仪盘底纹 + 分隔细线（WX-V15 弹窗视觉统一）
   // WX-V17：选牌后该区域让给大牌面详情，仅未选时画仪盘
@@ -3496,7 +3528,10 @@ function drawLevelupModal() {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#8fb8a8';
       ctx.font = '12px serif';
-      ctx.fillText(`点选 · ${i === 0 ? '左' : i === 1 ? '中' : '右'}`, cxI + CARD_W / 2, yI + 178);
+      // WX-V17.1：三牌都明确写出“点我”，消除“只能从左边点”的误解
+      const picked = divPickIndex === i && flipBase >= 1;
+      ctx.fillStyle = picked ? '#ffe48f' : '#8fb8a8';
+      ctx.fillText(picked ? '✓ 已选' : '点选受此牌', cxI + CARD_W / 2, yI + 178);
     }
     ctx.restore();
     // 手牌热点
@@ -3515,8 +3550,13 @@ function drawLevelupModal() {
   if (haveDiv && divPickIndex >= 0) {
     drawCardFace(pendingDivination, clamp((uiClock - divPickT) / 0.32, 0, 1));
   }
-  // 签筒热点（shakeTube 仍由 refresh 广告兜底触发）
-  hotspots.push({ id: 'tube', x: W / 2 - 60, y: 260 + uiShiftY, w: 120, h: 200, disabled: Boolean(pendingDivination) || tubeShakeT > 0 });
+  // 签筒热点：仅在“尚未出签”时才热。
+  // WX-V17.1 修复：该热点 x 210~330 / y 260~460 与中牌热点 x 196~344 / y 268~422 几乎完全重叠，
+  // 且登记在手牌热点之后（findHit 从后往前找）→ 点中牌会命中 tube，
+  // shakeTube() 见 divCards 已存在则静默 return，表现为“点中间那张牌没反应、只能从左边点”。
+  if (!divCards.length) {
+    hotspots.push({ id: 'tube', x: W / 2 - 60, y: 260 + uiShiftY, w: 120, h: 200, disabled: tubeShakeT > 0 });
+  }
 
   if (haveDiv && flipBase >= 1) {
     uiBtn('accept', 150, 704, 240, 52, '受牌入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 21, radius: 14 });
@@ -4022,6 +4062,7 @@ function resetRun() {
   level = 1;
   exp = 0;
   expNeed = isNewbieRun() ? 5 : 6;
+  lvGraceUntil = 0; // WX-V17.1：新局清除受牌缓冲区
   combo = 0;
   comboTimer = 0;
   lastComboMilestone = 0;
@@ -4218,6 +4259,7 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     uiClock: Math.round(uiClock * 100) / 100, // 调试：UI 时钟
     pendingDivAt: Math.round(pendingDivAt * 100) / 100, // 调试：摇签动画起点
     flipDone: Math.round(clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1) * 100) / 100, // 调试：翻牌完成度
+    lvGrace: Math.max(0, Math.round((lvGraceUntil - uiClock) * 100) / 100), // 调试：受牌缓冲区剩余秒数
     divGrades: divCards.map((c) => c.grade),
     divNames: divCards.map((c) => (c.u ? c.u.name : '功德赐福')),
     hitDiag: lastHitDiag, // 调试：最近一次命中的热点 id（或落点坐标）

@@ -6,5 +6,11 @@
       "name": "Untitled"
     }
   ],
-  "documents": []
+  "documents": [
+    {
+      "id": "22ab180b-75f5-410e-adb9-010da42d1067",
+      "title": "太乙伏魔录·主设计文档"
+    }
+  ],
+  "mainDocumentId": "22ab180b-75f5-410e-adb9-010da42d1067"
 }

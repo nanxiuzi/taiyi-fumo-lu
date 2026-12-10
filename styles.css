@@ -271,6 +271,21 @@ body {
   letter-spacing: 0.8px;
 }
 
+/* WX-V17.1：灵石进度，让玩家看得见翻牌条件 */
+.exp-hint {
+  color: rgba(159, 216, 192, 0.85);
+  font-size: 10px;
+  letter-spacing: 0.4px;
+}
+.exp-hint.exp-full {
+  color: #ffe48f;
+  animation: expPulse 1.1s ease-in-out infinite;
+}
+@keyframes expPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
 .pulse-dot {
   width: 6px;
   height: 6px;
