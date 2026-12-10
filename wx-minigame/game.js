@@ -371,7 +371,7 @@ let hintTimer = 7;
 let tubeShakeT = 0;
 let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V14';
+const BUILD_LABEL = 'WX-V15';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -437,6 +437,9 @@ let lightningFx = [];
 let skillFx = [];
 // 攻击特效命中火花（十字星，速消；life 是剩余，max 是初始）
 let hitFx = [];
+let homeEntered = false; // 首页入场动画计时（WX-V15）
+let homeEnterT = 0;
+let inkFx = []; // 墨点飞溅粒子（WX-V15）
 let wisps = Array.from({ length: 46 }, () => ({
   x: rand(0, WORLD_W),
   y: rand(0, WORLD_H),
@@ -1017,6 +1020,22 @@ function shotTrailBurst(x, y, crit) {
 function hitSpark(x, y, crit) {
   if (hitFx.length >= 46) return;
   hitFx.push({ x, y, life: crit ? 0.24 : 0.16, max: crit ? 0.24 : 0.16, crit: Boolean(crit) });
+  // 墨点飞溅：命中处迸出墨珠，带重力与拖尾（WX-V15 水墨手感）
+  if (inkFx.length < 40) {
+    const n = crit ? 5 : 3;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = (crit ? 120 : 80) * (0.5 + Math.random());
+      inkFx.push({
+        x, y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 40,
+        r: (crit ? 3.4 : 2.4) * (0.6 + Math.random() * 0.8),
+        life: 0.34 + Math.random() * 0.16,
+        max: 0.5,
+      });
+    }
+  }
 }
 
 let comboPeak = 0;
@@ -1426,6 +1445,15 @@ function update(dt) {
 
   hitFx.forEach((f) => { f.life -= dt; });
   hitFx = hitFx.filter((f) => f.life > 0);
+  // 墨点飞溅：重力下落 + 阻尼
+  inkFx.forEach((p) => {
+    p.life -= dt;
+    p.vy += 460 * dt;
+    p.vx *= 0.94;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+  });
+  inkFx = inkFx.filter((p) => p.life > 0);
 
   floatTexts.forEach((t) => { t.y -= 28 * dt; t.life -= dt; });
   floatTexts = floatTexts.filter((t) => t.life > 0);
@@ -1756,6 +1784,23 @@ function drawBackground() {
     ctx.fill();
     ctx.restore();
   });
+
+  // 地面体积雾（WX-V15）：三层横向雾带，随时间缓慢漂移，制造纵深
+  ctx.save();
+  for (let b = 0; b < 3; b++) {
+    const fy = camY.v + vpH() * (0.62 + b * 0.13) + Math.sin(elapsed * 0.35 + b) * 14;
+    if (fy < vy0 || fy > vy1) continue;
+    const drift = (elapsed * (11 + b * 7)) % 320;
+    ctx.globalAlpha = 0.045 + b * 0.012;
+    ctx.fillStyle = b === 2 ? '#9fc6b4' : '#cfe6d8';
+    for (let i = -2; i < 5; i++) {
+      const fx = camX.v - 160 + i * 320 - drift + (b % 2 ? 160 : 0);
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, 170, 26 + b * 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 
 // 右上角雷达小地图：地形/妖邪/宝物/玩家
@@ -1891,6 +1936,27 @@ function drawPlayer() {
       }
     }
   }
+
+  // 落地光：脚下椭圆暗影 + 暖青光环（增强体积感）
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.globalAlpha = 0.5;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.beginPath();
+  ctx.ellipse(0, 26, 22, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 0.32;
+  ctx.strokeStyle = 'rgba(126, 224, 190, 0.55)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(0, 26, 26, 10, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 0.16 + 0.05 * Math.sin(elapsed * 3);
+  ctx.fillStyle = '#6ee0c0';
+  ctx.beginPath();
+  ctx.ellipse(0, 26, 20, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 
   // 青岚道长本体（4 帧行走序列帧）
   ctx.save();
@@ -2179,6 +2245,21 @@ function render() {
       ctx.fill();
       ctx.restore();
     });
+    // 墨点飞溅：水墨珠点
+    inkFx.forEach((p) => {
+      const a = clamp(p.life / p.max, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = a * 0.85;
+      ctx.fillStyle = 'rgba(16, 22, 26, 0.95)';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = a * 0.22;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
     // 命中火花：十字星，暴击更大更金
     hitFx.forEach((f) => {
       const t = 1 - f.life / f.max;
@@ -2240,8 +2321,11 @@ function render() {
   if (state === 'start') {
     // 主菜单/子页：面板本体照旧绘制，底部代码角标与锚底热区用 vpH； cultivating 面板遮罩要盖全屏
     if (uiScreen === 'home') drawStartHome();
-    else if (uiScreen === 'cultivate') drawModalShifted(drawCultivate);
-    else drawModalShifted(drawRank);
+    else {
+      homeEntered = false; // 离开首页 → 下次回首页重播入场动画
+      if (uiScreen === 'cultivate') drawModalShifted(drawCultivate);
+      else drawModalShifted(drawRank);
+    }
   } else if (state === 'levelup') drawModalShifted(drawLevelupModal);
   else if (state === 'chest') drawModalShifted(drawChestModal);
   else if (state === 'revive') drawModalShifted(drawReviveModal);
@@ -2348,14 +2432,94 @@ function drawOverlay(alpha) {
   ctx.restore();
 }
 
+// 八卦纹样（弹窗底纹装饰）
+function drawBaguaGlyph(cx, cy, r, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = '#ebc878';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.87, 0, Math.PI * 2);
+  ctx.stroke();
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r * 0.87, cy + Math.sin(a) * r * 0.87);
+    ctx.lineTo(cx + Math.cos(a) * r * 0.99, cy + Math.sin(a) * r * 0.99);
+    ctx.stroke();
+  }
+  const r0 = r * 0.42;
+  // 左半暗 / 右半亮（上下各半的 S 形错觉）
+  ctx.fillStyle = 'rgba(8,16,20,0.9)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r0, Math.PI / 2, Math.PI * 1.5);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(235,200,120,0.30)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r0, -Math.PI / 2, Math.PI / 2);
+  ctx.fill();
+  // 亮半中的暗点（在上）/ 暗半中的亮点（在下）
+  ctx.fillStyle = 'rgba(8,16,20,0.95)';
+  ctx.beginPath();
+  ctx.arc(cx, cy - r0 * 0.5, r0 * 0.17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(235,200,120,0.6)';
+  ctx.beginPath();
+  ctx.arc(cx, cy + r0 * 0.5, r0 * 0.17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// 弹窗统一外观：水墨卷轴（所有弹窗共用 drawPanel，保证视觉一致）
 function drawPanel(x, y, w, h) {
   ctx.save();
-  ctx.fillStyle = 'rgba(10, 20, 24, 0.94)';
-  rr(x, y, w, h, 18);
+  // 宣纸底：中心微亮、边缘沉暗
+  const g = ctx.createLinearGradient(x, y, x, y + h);
+  g.addColorStop(0, 'rgba(18, 34, 39, 0.96)');
+  g.addColorStop(0.45, 'rgba(11, 22, 27, 0.95)');
+  g.addColorStop(1, 'rgba(7, 14, 18, 0.97)');
+  ctx.fillStyle = g;
+  rr(x, y, w, h, 14);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(235, 200, 120, 0.5)';
-  ctx.lineWidth = 1.5;
+
+  // 内层细金线
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.22)';
+  ctx.lineWidth = 1;
+  rr(x + 7, y + 7, w - 14, h - 14, 10);
   ctx.stroke();
+
+  // 外层金边
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.55)';
+  ctx.lineWidth = 1.5;
+  rr(x, y, w, h, 14);
+  ctx.stroke();
+
+  // 顶部木梁
+  const beamH = 16;
+  ctx.fillStyle = 'rgba(58, 31, 26, 0.95)';
+  rr(x + 14, y - beamH / 2, w - 28, beamH, 5);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.42)';
+  ctx.lineWidth = 1;
+  rr(x + 14, y - beamH / 2, w - 28, beamH, 5);
+  ctx.stroke();
+
+  // 四角朱砂小印
+  ctx.fillStyle = 'rgba(160, 52, 40, 0.55)';
+  const seal = 7;
+  [[x + 18, y + 18], [x + w - 18 - seal, y + 18], [x + 18, y + h - 18 - seal], [x + w - 18 - seal, y + h - 18 - seal]]
+    .forEach((p) => ctx.fillRect(p[0], p[1], seal, seal));
+
+  // 底部渐隐，压住弹窗下缘
+  const fade = ctx.createLinearGradient(0, y + h - 70, 0, y + h);
+  fade.addColorStop(0, 'rgba(5, 11, 15, 0)');
+  fade.addColorStop(1, 'rgba(4, 8, 11, 0.75)');
+  ctx.fillStyle = fade;
+  rr(x, y + h - 70, w, 70, 14);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -2593,16 +2757,18 @@ function drawHomeBackdrop() {
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, W, H);
 
-  // 玄月与月晕
+  // 玄月与月晕（晕圈呼吸）
   const mx = W * 0.86;
   const my = H * 0.11;
-  const halo = ctx.createRadialGradient(mx, my, 6, mx, my, 200);
-  halo.addColorStop(0, 'rgba(240,222,180,0.30)');
+  const breathe = 1 + Math.sin(uiClock * 0.9) * 0.07;
+  const haloR = 200 * breathe;
+  const halo = ctx.createRadialGradient(mx, my, 6, mx, my, haloR);
+  halo.addColorStop(0, `rgba(240,222,180,${(0.30 + 0.06 * Math.sin(uiClock * 0.9)).toFixed(3)})`);
   halo.addColorStop(0.35, 'rgba(220,190,140,0.10)');
   halo.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = halo;
   ctx.beginPath();
-  ctx.arc(mx, my, 200, 0, Math.PI * 2);
+  ctx.arc(mx, my, haloR, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = 'rgba(238,225,196,0.92)';
   ctx.beginPath();
@@ -2660,6 +2826,42 @@ function drawHomeBackdrop() {
   ctx.fillRect(W / 2 - gw + 18, gateBase + 12, 12, H - gateBase); // 左立柱
   ctx.fillRect(W / 2 + gw - 30, gateBase + 12, 12, H - gateBase); // 右立柱
   ctx.fillRect(W / 2 - 26, gateBase + 12, 52, 8); // 门楣
+  // 灯笼：悬在横枋下，随风摇摆
+  [-1, 1].forEach((sgn) => {
+    const anchorX = W / 2 + sgn * (gw - 14);
+    const swing = Math.sin(uiClock * 1.1 + (sgn > 0 ? 1.4 : 0)) * 0.13;
+    const lx = anchorX + swing * 26;
+    const ly = gateBase + 34;
+    ctx.strokeStyle = 'rgba(120, 90, 60, 0.9)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(anchorX, gateBase + 4);
+    ctx.lineTo(lx, ly - 13);
+    ctx.stroke();
+    // 暖光晕
+    const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, 46);
+    lg.addColorStop(0, 'rgba(255, 186, 96, 0.30)');
+    lg.addColorStop(1, 'rgba(255, 186, 96, 0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 46, 0, Math.PI * 2);
+    ctx.fill();
+    // 灯笼体
+    ctx.fillStyle = 'rgba(196, 62, 44, 0.92)';
+    ctx.beginPath();
+    ctx.ellipse(lx, ly, 11, 13, swing, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(235, 200, 120, 0.85)';
+    ctx.fillRect(lx - 5, ly - 15, 10, 3);
+    ctx.fillRect(lx - 5, ly + 12, 10, 3);
+    // 流苏
+    ctx.strokeStyle = 'rgba(235, 200, 120, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(lx, ly + 15);
+    ctx.lineTo(lx + swing * 6, ly + 24);
+    ctx.stroke();
+  });
   ctx.fillStyle = '#020608';
   [64, W - 64].forEach((px) => {
     ctx.beginPath();
@@ -2720,9 +2922,23 @@ function drawHomeBackdrop() {
 function drawStartHome() {
   drawOverlay(0.66);
   drawHomeBackdrop();
+  // 入场动画：标题 → 副题 → 关卡卡 → 按钮依次浮现（WX-V15）
+  if (!homeEntered) {
+    homeEntered = true;
+    homeEnterT = uiClock;
+  }
+  const eAge = uiClock - homeEnterT;
+  const titleP = clamp(eAge / 0.5, 0, 1);
+  const subP = clamp((eAge - 0.18) / 0.5, 0, 1);
+  const cardP = clamp((eAge - 0.32) / 0.6, 0, 1);
+  const btnP = clamp((eAge - 0.5) / 0.55, 0, 1);
+  const easeOut = (t) => 1 - Math.pow(1 - t, 3);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'center';
-  // 主标题：暗影 + 金边描边
+  // 主标题：暗影 + 金边描边（入场淡入上移）
+  ctx.save();
+  ctx.globalAlpha = easeOut(titleP);
+  ctx.translate(0, (1 - easeOut(titleP)) * 14);
   ctx.font = 'bold 46px serif';
   ctx.shadowColor = 'rgba(0,0,0,0.75)';
   ctx.shadowBlur = 14;
@@ -2737,9 +2953,15 @@ function drawStartHome() {
   ctx.shadowColor = 'transparent';
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
-  // 副题：两侧装饰短横线
+  ctx.restore();
+
+  // 副题（错峰浮现）
+  ctx.save();
+  ctx.globalAlpha = easeOut(subP);
+  ctx.translate(0, (1 - easeOut(subP)) * 10);
   ctx.fillStyle = '#ebc878';
   ctx.font = '16px serif';
+  ctx.textAlign = 'center';
   ctx.fillText('太乙伏魔录 · 青岚守夜', W / 2, 194);
   ctx.strokeStyle = 'rgba(235,200,120,0.45)';
   ctx.lineWidth = 1;
@@ -2749,19 +2971,34 @@ function drawStartHome() {
   ctx.moveTo(W / 2 + 116, 189);
   ctx.lineTo(W / 2 + 150, 189);
   ctx.stroke();
+  ctx.restore();
 
   activeStage = getCurrentStage();
+  ctx.save();
+  ctx.globalAlpha = easeOut(subP);
   ctx.fillStyle = '#b8c4c0';
   ctx.font = '13px serif';
+  ctx.textAlign = 'center';
   ctx.fillText(`功德 ${pad4(save.merit)} · 最高 ${pad4(save.bestScore)}`, W / 2, 226);
+  ctx.restore();
 
+  // 关卡卡（错峰浮现）
+  ctx.save();
+  ctx.globalAlpha = easeOut(cardP);
+  ctx.translate(0, (1 - easeOut(cardP)) * 16);
   STAGES.forEach((st, idx) => {
     stageCard(st, idx, 44, 252 + idx * 66, W - 88, 58);
   });
+  ctx.restore();
 
+  // 按钮（最后浮现）
+  ctx.save();
+  ctx.globalAlpha = easeOut(btnP);
+  ctx.translate(0, (1 - easeOut(btnP)) * 14);
   uiBtn('start', 120, 512, 300, 62, '拔剑入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 24, radius: 14 });
   uiBtn('openCultivate', 44, 610, 218, 50, '功德修炼', { size: 16 });
   uiBtn('openRank', 278, 610, 218, 50, '天机阁', { size: 16 });
+  ctx.restore();
 
   ctx.fillStyle = 'rgba(235, 200, 120, 0.5)';
   ctx.font = '11px sans-serif';
@@ -3042,6 +3279,15 @@ function drawLevelupModal() {
   ctx.font = '15px serif';
   ctx.fillText(divineHintText(), W / 2, 214);
 
+  // 牌行下方：太极仪盘底纹 + 分隔细线（WX-V15 弹窗视觉统一）
+  drawBaguaGlyph(W / 2, 560, 96, 0.26);
+  ctx.strokeStyle = 'rgba(235,200,120,0.25)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - 130, 500);
+  ctx.lineTo(W / 2 + 130, 500);
+  ctx.stroke();
+
   if (tubeShakeT <= 0 && !pendingDivination) shakeTube();
   const CARD_W = 132;
   const CARD_H = 190;
@@ -3190,6 +3436,7 @@ function drawChestModal() {
   ctx.fillStyle = '#f3ead6';
   ctx.font = 'bold 30px serif';
   ctx.fillText('玄门宝匣', W / 2, 204);
+  drawBaguaGlyph(W / 2, 640, 72, 0.2);
 
   const list = chestRewards.map((item) => ({ u: item.u, grade: item.grade }));
   list.push({ u: null, grade: '中吉' });
@@ -3251,6 +3498,7 @@ function drawReviveModal() {
   ctx.fillStyle = '#f3ead6';
   ctx.font = 'bold 30px serif';
   ctx.fillText('是否逆天续命？', W / 2, 350);
+  drawBaguaGlyph(W / 2, 560, 54, 0.18);
   ctx.fillStyle = '#b8c4c0';
   ctx.font = '14px serif';
   ctx.fillText('每局可借玄门秘卷满血复生一次，并震退周围妖邪', W / 2, 388, 440);
