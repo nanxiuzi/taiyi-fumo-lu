@@ -1,3 +1,14 @@
+// 导错目录守卫：微信小游戏没有 DOM，本文件是【网页版】入口。
+// 若在微信开发者工具里直接导入了仓库根目录，会在这里给出明确指引而不是 document 报错。
+if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
+  throw new Error(
+    '微信小游戏请勿导入仓库根目录！\n' +
+    '正确做法：先在项目根执行 npm run build:wx，\n' +
+    '然后在微信开发者工具【导入项目】中选择 dist-wx/ 目录。\n' +
+    '（根目录是网页版入口，wx-minigame/ 是小程序源码，dist-wx/ 是可直接导入的构建产物）'
+  );
+}
+
 // 启动诊断：任何未捕获错误都直接画到画布/页面上，便于真机与受限环境排查
 window.__taiyiBoot = { ok: false, errs: [] };
 window.__taiyiShowError = function (msg) {

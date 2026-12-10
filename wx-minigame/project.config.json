@@ -12,8 +12,8 @@
     "newFeature": true
   },
   "compileType": "game",
-  "libVersion": "3.4.0",
-  "appid": "wx8a4e794ce6751adb",
+  "libVersion": "3.18.1",
+  "appid": "wx92c6b42e25b2340a",
   "projectname": "taiyi-fumo-lu",
   "condition": {}
 }

@@ -27,7 +27,9 @@ for (const entry of fs.readdirSync(DIST_WX)) {
     console.warn(`跳过被占用的旧文件 ${entry}：${err.code || err.message}`);
   }
 }
-copyRecursive(WX_SRC, DIST_WX, (p) => !p.endsWith('smoke-test.js'));
+// 排除项：smoke-test.js（测试脚本）、preview.html（浏览器预览壳，含 DOM 代码，不入小程序包）
+const EXCLUDE = (p) => !p.endsWith('smoke-test.js') && !p.endsWith('preview.html');
+copyRecursive(WX_SRC, DIST_WX, EXCLUDE);
 copyRecursive(path.join(ROOT, 'assets'), path.join(DIST_WX, 'assets'), (p) => {
   // 微信主包限 4MB：web 字体（约 9.8MB）不进小游戏包，wx 入口为 canvas 自绘不依赖它们
   return !p.includes('assets' + path.sep + 'fonts');
