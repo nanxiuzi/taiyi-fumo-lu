@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>太乙伏魔录 · wx 版浏览器预览壳（开发用，不入包）</title>
+<style>
+  body { margin: 0; background: #060e12; display: flex; justify-content: center; padding: 8px 0; }
+  canvas { border: 1px solid #233036; border-radius: 18px; touch-action: none; }
+</style>
+</head>
+<body>
+<canvas id="stage" width="390" height="844" style="width:390px;height:844px"></canvas>
+<script>
+// —— 最小 wx 桩：模拟真机 getSystemInfoSync + 触摸事件（CSS 像素坐标）——
+(function () {
+  const canvas = document.getElementById('stage');
+  const handlers = { touchStart: [], touchMove: [], touchEnd: [], touchCancel: [] };
+  let created = false;
+  const storage = {};
+  window.wx = {
+    getSystemInfoSync: () => ({ windowWidth: 390, windowHeight: 844, pixelRatio: 2 }),
+    createCanvas: () => { if (created) throw new Error('createCanvas 只允许一次'); created = true; return canvas; },
+    createImage: () => new Image(),
+    createInnerAudioContext: () => ({
+      src: '', loop: false, volume: 1,
+      play() {}, pause() {}, stop() {}, destroy() {},
+      onPlay() {}, onError() {}, onEnded() {},
+    }),
+    getStorageSync: (k) => (k in storage ? storage[k] : ''),
+    setStorageSync: (k, v) => { storage[k] = v; },
+    onTouchStart: (fn) => handlers.touchStart.push(fn),
+    onTouchMove: (fn) => handlers.touchMove.push(fn),
+    onTouchEnd: (fn) => handlers.touchEnd.push(fn),
+    onTouchCancel: (fn) => handlers.touchCancel.push(fn),
+    onError: (fn) => { window.__wxErr = fn; },
+    onShow: (fn) => { window.__wxShow = fn; },
+    onHide: (fn) => {},
+    vibrateShort() {}, vibrateLong() {},
+    createRewardedVideoAd: () => ({
+      load: async () => {}, show: async () => {},
+      onClose(fn) { this._close = fn; }, onError(fn) { this._err = fn; },
+    }),
+  };
+  function dispatch(list, e) {
+    const rect = canvas.getBoundingClientRect();
+    const t = [{ clientX: e.clientX - rect.left, clientY: e.clientY - rect.top, identifier: 0 }];
+    for (const fn of list) { try { fn({ touches: t, changedTouches: t }); } catch (err) { console.error(err); } }
+  }
+  canvas.addEventListener('mousedown', (e) => dispatch(handlers.touchStart, e));
+  canvas.addEventListener('mousemove', (e) => { if (e.buttons) dispatch(handlers.touchMove, e); });
+  canvas.addEventListener('mouseup', (e) => dispatch(handlers.touchEnd, e));
+  canvas.addEventListener('mouseleave', (e) => { if (e.buttons) dispatch(handlers.touchCancel, e); });
+  // —— CJS 桥：wx-adapter.js 以 module.exports 结尾，game.js 调 require 加载 ——
+  window.module = { exports: {} };
+  window.require = () => window.module.exports;
+  // 开发辅助：#god 每 1.2s 送经验，快速触发升级/摇签界面（仅预览壳，不入包）
+  if (location.hash.includes('god')) {
+    setInterval(() => {
+      const D = window.__OHMYGAME_PLAYTEST__ && window.__OHMYGAME_PLAYTEST__.debug;
+      if (D && D.gainExp) D.gainExp(20);
+    }, 1200);
+  }
+  // 像素探针：#probe 对关键逻辑坐标采样颜色（逻辑→设备：x*0.7222*2, (y*0.7222+111.44)*2）
+  if (location.hash.includes('probe')) {
+    const pts = [
+      ['罗盘外环', 270, 240], ['卦区', 270, 267], ['盘心底座', 270, 352],
+      ['筒身', 270, 380], ['筒顶签支', 270, 296], ['笺内', 270, 600],
+      ['敕印', 138, 640], ['笺边框左', 108, 610], ['受签钮', 270, 730],
+      ['观影钮', 270, 786], ['标题下', 270, 184],
+    ];
+    const c2 = canvas.getContext('2d');
+    setInterval(() => {
+      const out = pts.map(([n, lx, ly]) => {
+        const dx = Math.round(lx * 0.72222 * 2);
+        const dy = Math.round((ly * 0.72222 + 111.44) * 2);
+        const d = c2.getImageData(dx, dy, 1, 1).data;
+        return `${n}=#${[d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+      });
+      console.log('PROBE ' + out.join(' '));
+    }, 1000);
+  }
+})();
+</script>
+<script src="wx-adapter.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

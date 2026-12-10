@@ -30,7 +30,7 @@ const vp = wxAdapter.createViewport(W, H);
 const ctx = vp.ctx;
 
 // 代码版本角标：真机上一眼确认运行代码版本（wx 端独立计数）
-const BUILD_TAG = 'WX-V5';
+const BUILD_TAG = 'WX-V6';
 
 // =========================================================
 // 1. 存档与局外功德成长（微信本地存储，结构与 web 版一致便于日后互通）
@@ -354,6 +354,7 @@ let comboBannerTimer = 0;
 let comboBannerText = '';
 let hintTimer = 7;
 let tubeShakeT = 0;
+let pendingDivAt = 0; // 签文垂纶落下动画起点
 let nanFixes = 0;
 const BUILD_LABEL = 'WX-V6';
 
@@ -548,6 +549,7 @@ function rollDivination() {
 
 function resetDivinationUI() {
   pendingDivination = null;
+  pendingDivAt = 0;
   tubeShakeT = 0;
 }
 
@@ -557,6 +559,7 @@ function shakeTube() {
   tone(300, 0.06, 'sine', 0.04);
   setTimeout(() => {
     pendingDivination = rollDivination();
+    pendingDivAt = elapsed;
     tubeShakeT = 0;
     if (pendingDivination.grade === '上上') {
       tone(920, 0.14, 'sine', 0.05);
@@ -2575,104 +2578,215 @@ function drawRank() {
   uiBtn('rankBack', 170, 706, 200, 52, '返回山门', { size: 19 });
 }
 
+// 八卦罗盘：纯几何爻条（乾兑离震巽坎艮坤，实爻=阳，断爻=阴），规避真机缺字形
+function drawBaguaDial(cx, cy, r, glow) {
+  ctx.save();
+  if (glow) setShadow('#ebc878', 16);
+  ctx.strokeStyle = '#2f4a44';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(111, 156, 138, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r - 14, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.28)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (r - 5), cy + Math.sin(a) * (r - 5));
+    ctx.lineTo(cx + Math.cos(a) * (r - 1), cy + Math.sin(a) * (r - 1));
+    ctx.stroke();
+  }
+  const TRIGRAM_BITS = [7, 6, 5, 4, 3, 2, 1, 0]; // 乾111 兑110 离101 震100 巽011 坎010 艮001 坤000
+  for (let k = 0; k < 8; k++) {
+    const bits = TRIGRAM_BITS[k];
+    const ang = (k * Math.PI) / 4 - Math.PI / 2;
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
+    for (let b = 0; b < 3; b++) {
+      const rad = 91 + (b - 1) * 9;
+      ctx.save();
+      ctx.translate(cx + cosA * rad, cy + sinA * rad);
+      ctx.rotate(ang + Math.PI / 2);
+      ctx.fillStyle = (bits >> b) & 1 ? 'rgba(143, 216, 180, 0.9)' : 'rgba(88, 122, 110, 0.75)';
+      if ((bits >> b) & 1) {
+        ctx.fillRect(-8, -2.5, 16, 5);
+      } else {
+        ctx.fillRect(-8, -2.5, 6, 5);
+        ctx.fillRect(2, -2.5, 6, 5);
+      }
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+// 签文垂纶笺：从上方垂落（dropP 0→1），带挂绳、签头、敕令印盖章动画
+function drawDivineSlip(d, dropP) {
+  const g = GRADE_DEFS[d.grade] || GRADE_DEFS['中吉'];
+  const topCol = d.grade === '上上' ? '#ffd479' : d.grade === '上吉' ? '#8ef5b5' : d.grade === '中吉' ? '#cfe6d8' : '#9fb3ab';
+  const ease = 1 - Math.pow(1 - dropP, 3);
+  const slipY = 522 - (1 - ease) * 330;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, dropP * 1.8);
+  // 挂绳
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.55)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(W / 2, 478);
+  ctx.lineTo(W / 2, slipY + 12);
+  ctx.stroke();
+  if (d.grade === '上上') setShadow('#ffb44a', 4 + 16 * ease);
+  ctx.strokeStyle = topCol;
+  ctx.lineWidth = 2.5;
+  ctx.fillStyle = 'rgba(243, 234, 214, 0.09)';
+  rr(106, slipY, 328, 180, 14);
+  ctx.fill();
+  ctx.stroke();
+  // 签头菱形与穿绳孔
+  ctx.fillStyle = '#ebc878';
+  ctx.save();
+  ctx.translate(W / 2, slipY + 12);
+  ctx.rotate(Math.PI / 4);
+  ctx.fillRect(-6, -6, 12, 12);
+  ctx.restore();
+  ctx.beginPath();
+  ctx.arc(W / 2, slipY + 28, 4, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.6)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // 签阶
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = topCol;
+  ctx.font = 'bold 17px serif';
+  ctx.fillText(`${d.grade}签`, 122, slipY + 40);
+  // 敕令印（先垂落后盖章：scale 从 0.55 → 1）
+  const stampS = dropP < 0.45 ? 0.55 + (dropP / 0.45) * 0.45 : 1;
+  ctx.save();
+  ctx.translate(138, slipY + 118);
+  ctx.scale(stampS, stampS);
+  if (d.grade === '上上' && dropP > 0.4 && dropP < 0.75) setShadow('#ff9b4a', 20);
+  ctx.beginPath();
+  ctx.arc(0, 0, 26, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(201, 74, 52, 0.22)';
+  ctx.fill();
+  ctx.strokeStyle = '#e05a3c';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.fillStyle = '#ffdca8';
+  ctx.font = 'bold 24px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('敕', 0, 1);
+  ctx.restore();
+  // 笺文
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#f3ead6';
+  ctx.font = 'bold 21px serif';
+  ctx.fillText(d.u ? (d.u.evo ? `${d.u.name} · 超武觉醒` : d.u.name) : '功德赐福', 178, slipY + 62);
+  ctx.fillStyle = '#ebc878';
+  ctx.font = '12px serif';
+  ctx.fillText(d.u ? `【${d.u.tag}】` : '【机缘】', 178, slipY + 84);
+  ctx.fillStyle = '#cfe0d8';
+  ctx.font = '13px serif';
+  const descLines = wrapLines(
+    d.u
+      ? d.grade === '上上' && !d.u.evo
+        ? `${d.u.desc}（上上签 · 效果双倍）`
+        : d.u.desc
+      : `此签未能感应法门，获得功德 +${d.merit} 安抚道心`,
+    250,
+    '13px serif'
+  );
+  descLines.slice(0, 2).forEach((ln, li) => ctx.fillText(ln, 178, slipY + 110 + li * 19));
+  ctx.fillStyle = '#b8a77e';
+  ctx.font = '12px serif';
+  ctx.fillText(g.note, 178, slipY + 162);
+  ctx.restore();
+}
+
 function drawLevelupModal() {
-  drawOverlay(0.8);
-  drawPanel(40, 120, W - 80, 660);
+  drawOverlay(0.82);
+  drawPanel(40, 110, W - 80, 700);
   ctx.fillStyle = 'rgba(235, 200, 120, 0.75)';
   ctx.font = '13px serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillText('灵力攀升 · 八卦灵签', W / 2, 160);
+  ctx.fillText('灵力攀升 · 八卦灵签', W / 2, 146);
   ctx.fillStyle = '#f3ead6';
   ctx.font = 'bold 30px serif';
-  ctx.fillText('摇签问道', W / 2, 198);
+  ctx.fillText('摇签问道', W / 2, 184);
   ctx.fillStyle = '#9fd8c0';
   ctx.font = '15px serif';
-  ctx.fillText(divineHintText(), W / 2, 230);
+  ctx.fillText(divineHintText(), W / 2, 214);
 
-  // 签筒（自动摇签：进入本界面即触发，无需手点）
+  // 八卦罗盘 + 盘心签筒（自动摇签：进入本界面即触发，无需手点）
   if (tubeShakeT <= 0 && !pendingDivination) shakeTube();
-  const tubeY = 262;
+  const dialY = 356;
   const shakeX = tubeShakeT > 0 ? Math.sin(elapsed * 46) * 7 : 0;
   const tubeX = W / 2 + shakeX;
+  const tubeTop = 318;
+  const tubeBase = 430;
+  drawBaguaDial(W / 2, dialY, 118, tubeShakeT > 0);
+  // 盘心底座
+  ctx.fillStyle = 'rgba(11, 26, 32, 0.92)';
+  ctx.beginPath();
+  ctx.arc(W / 2, dialY, 28, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.5)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // 签筒
   ctx.save();
   setShadow('#ebc878', tubeShakeT > 0 ? 22 : 10);
   ctx.fillStyle = '#5a3a22';
-  rr(tubeX - 44, tubeY - 66, 88, 132, 22);
+  rr(tubeX - 32, tubeTop, 64, tubeBase - tubeTop, 18);
   ctx.fill();
   ctx.strokeStyle = '#ebc878';
   ctx.lineWidth = 2.5;
   ctx.stroke();
-  // 筒中签支
+  // 筒中签支（摇动时甩动，红点签头）
   ctx.strokeStyle = '#f3d999';
   ctx.lineWidth = 3;
+  const sway = tubeShakeT > 0 ? Math.sin(elapsed * 60) * 5 : 0;
   for (let i = -2; i <= 2; i++) {
+    const tipX = tubeX + i * 11 + (i === 0 ? 0 : sway);
     ctx.beginPath();
-    ctx.moveTo(tubeX + i * 11 - 4, tubeY - 58);
-    ctx.lineTo(tubeX + i * 13, tubeY - 92);
+    ctx.moveTo(tubeX + i * 8 - 3, tubeTop + 8);
+    ctx.lineTo(tipX, tubeTop - 26);
     ctx.stroke();
+    if ((i + 5) % 2 === 0) {
+      ctx.fillStyle = '#c94a34';
+      ctx.beginPath();
+      ctx.arc(tipX, tubeTop - 28, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   ctx.fillStyle = '#fff7e2';
-  ctx.font = 'bold 22px serif';
+  ctx.font = 'bold 20px serif';
   ctx.textAlign = 'center';
-  ctx.fillText('签', tubeX, tubeY + 14);
+  ctx.fillText('签', tubeX, tubeBase - 30);
   ctx.restore();
-  hotspots.push({ id: 'tube', x: clamp(tubeX - 70, 0, W - 140), y: tubeY - 80, w: 140, h: 150, disabled: Boolean(pendingDivination) || tubeShakeT > 0 });
+  hotspots.push({ id: 'tube', x: 205, y: 236, w: 130, h: 210, disabled: Boolean(pendingDivination) || tubeShakeT > 0 });
 
-  // 签文面板
+  // 签文垂纶笺（落在罗盘下方牌位上）
   if (pendingDivination) {
-    const d = pendingDivination;
-    const g = GRADE_DEFS[d.grade] || GRADE_DEFS['中吉'];
-    drawPanel(64, 490, W - 128, 210);
-    ctx.fillStyle = d.grade === '上上' ? '#ffd479' : d.grade === '上吉' ? '#8ef5b5' : d.grade === '中吉' ? '#cfe6d8' : '#b8c4c0';
-    ctx.font = 'bold 17px serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(`${d.grade}签`, 86, 522);
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(116, 576, 30, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(201, 74, 52, 0.25)';
-    ctx.fill();
-    ctx.strokeStyle = '#ebc878';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = '#ffe9b0';
-    ctx.font = 'bold 28px serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(d.u ? d.u.glyph : '德', 116, 578);
-    ctx.restore();
-
-    ctx.textBaseline = 'alphabetic';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#f3ead6';
-    ctx.font = 'bold 20px serif';
-    ctx.fillText(d.u ? (d.u.evo ? `${d.u.name} · 超武觉醒` : d.u.name) : '功德赐福', 160, 540);
-    ctx.fillStyle = '#ebc878';
-    ctx.font = '12px serif';
-    ctx.fillText(d.u ? `【${d.u.tag}】` : '【机缘】', 160, 546);
-    ctx.fillStyle = '#cfe0d8';
-    ctx.font = '13px serif';
-    const descLines = wrapLines(
-      d.u
-        ? d.grade === '上上' && !d.u.evo
-          ? `${d.u.desc}（上上签 · 效果双倍）`
-          : d.u.desc
-        : `此签未能感应法门，获得功德 +${d.merit} 安抚道心`,
-      300,
-      '13px serif'
-    );
-    descLines.slice(0, 3).forEach((ln, li) => ctx.fillText(ln, 160, 572 + li * 20));
-    ctx.fillStyle = '#b8a77e';
-    ctx.font = '12px serif';
-    ctx.fillText(g.note, 160, 606 + (descLines.length > 2 ? 18 : 0));
+    let dropP = pendingDivAt > 0 ? (elapsed - pendingDivAt) / 0.42 : 1;
+    if (!Number.isFinite(dropP) || dropP < 0) dropP = 1;
+    dropP = clamp(dropP, 0, 1);
+    drawDivineSlip(pendingDivination, dropP);
   }
 
   if (pendingDivination) {
-    uiBtn('accept', 150, 686, 240, 56, '受签入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 22, radius: 14 });
+    uiBtn('accept', 150, 704, 240, 52, '受签入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 21, radius: 14 });
   }
-  uiBtn('refresh', 150, 754, 240, 44, levelupRefreshed ? '本次进阶已再摇灵签' : '观影再摇一签（秘卷）', {
+  uiBtn('refresh', 150, 764, 240, 44, levelupRefreshed ? '本次进阶已再摇灵签' : '观影再摇一签（秘卷）', {
     size: 15,
     disabled: levelupRefreshed || tubeShakeT > 0,
     bg: '#233036',
