@@ -371,7 +371,7 @@ let hintTimer = 7;
 let tubeShakeT = 0;
 let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V12';
+const BUILD_LABEL = 'WX-V13';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -2575,30 +2575,18 @@ function drawStartHome() {
   ctx.font = '16px serif';
   ctx.fillText('太乙伏魔录 · 青岚守夜', W / 2, 194);
 
-  ctx.fillStyle = '#b8c4c0';
-  ctx.font = '15px serif';
-  ctx.fillText(`功德总池 ${pad4(save.merit)} · 单局最高 ${pad4(save.bestScore)}`, W / 2, 232);
-
   activeStage = getCurrentStage();
-  ctx.fillStyle = '#9fd8c0';
-  ctx.font = '14px serif';
-  ctx.fillText(activeStage.subtitle, W / 2, 262);
+  ctx.fillStyle = '#b8c4c0';
+  ctx.font = '13px serif';
+  ctx.fillText(`功德 ${pad4(save.merit)} · 最高 ${pad4(save.bestScore)}`, W / 2, 226);
 
   STAGES.forEach((st, idx) => {
-    stageCard(st, idx, 44, 280 + idx * 66, W - 88, 58);
+    stageCard(st, idx, 44, 252 + idx * 66, W - 88, 58);
   });
 
-  uiBtn('start', 120, 560, 300, 62, '拔剑入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 24, radius: 14 });
-  const uNames = lastRunUpgrades.length
-    ? `八卦炉 · ${lastRunUpgrades.join('／')}`
-    : '八卦炉 · 本局基础法门尚未精进';
-  ctx.fillStyle = '#9fd8c0';
-  ctx.font = '13px serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(uNames, W / 2, 618);
-  uiBtn('openCultivate', 120, 642, 300, 52, '功德修炼');
-  uiBtn('openRank', 120, 706, 300, 52, '天机阁 · 战绩');
+  uiBtn('start', 120, 512, 300, 62, '拔剑入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 24, radius: 14 });
+  uiBtn('openCultivate', 44, 610, 218, 50, '功德修炼', { size: 16 });
+  uiBtn('openRank', 278, 610, 218, 50, '天机阁', { size: 16 });
 
   ctx.fillStyle = 'rgba(235, 200, 120, 0.5)';
   ctx.font = '11px sans-serif';

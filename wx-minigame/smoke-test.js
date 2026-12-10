@@ -156,11 +156,11 @@ async function main() {
   check('贴图加载失败但游戏存活（fallback 生效）', s.spritesLoaded === 0 && s.state === 'start');
 
   console.log('\n== 2. 天机阁 / 功德修炼界面 ==');
-  tapL(270, 756); // 天机阁按钮
+  tapL(387, 635); // 天机阁按钮（WX-V13 右半宽钮 (278,610,218,50) 心 (387,635)）
   s = P();
   check('进入天机阁', s.uiScreen === 'rank');
   tapL(270, 732); // 返回山门（rankBack）
-  tapL(270, 668); // 功德修炼
+  tapL(153, 635); // 功德修炼（WX-V13 左半宽钮 (44,610,218,50) 心 (153,635)）
   s = P();
   check('进入功德修炼', s.uiScreen === 'cultivate');
   D().save.merit = 500;
@@ -172,7 +172,7 @@ async function main() {
   tapL(270, 390); // 乱葬义庄卡片（未解锁）
   s = P();
   check('点击未解锁关卡不生效（仍选中青岚山）', s.stage === 'qinglan');
-  tapL(270, 591); // 拔剑入阵
+  tapL(270, 543); // 拔剑入阵（WX-V13 上移至 (120,512,300,62)）
   s = P();
   check('进入战斗', s.state === 'playing');
   stepMany(120);
@@ -336,7 +336,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V12' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V13' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);
