@@ -1,5 +1,5 @@
 ﻿/**
- * 《太乙伏魔录 · 青岚守夜》微信小游戏完整版入口（纯 Canvas · 无 DOM）
+ * 《桃木剑下》（备案名）· 太乙伏魔录 · 青岚守夜 微信小游戏完整版入口（纯 Canvas · 无 DOM）
  * 与 web 版 game.js 玩法同步：
  * - 1620×2160 大世界 + 镜头平滑跟随 + 右上雷达小地图
  * - 悬浮摇杆（按下即生 · 死区 · 限幅）
@@ -371,7 +371,7 @@ let hintTimer = 7;
 let tubeShakeT = 0;
 let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V11';
+const BUILD_LABEL = 'WX-V12';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -2570,10 +2570,10 @@ function drawStartHome() {
   ctx.fillStyle = '#f3ead6';
   ctx.font = 'bold 46px serif';
   ctx.textAlign = 'center';
-  ctx.fillText('太乙伏魔录', W / 2, 158);
+  ctx.fillText('桃木剑下', W / 2, 158); // 备案名，与微信主体名称一致
   ctx.fillStyle = '#ebc878';
   ctx.font = '16px serif';
-  ctx.fillText('斩妖除魔 · 守护青岚', W / 2, 194);
+  ctx.fillText('太乙伏魔录 · 青岚守夜', W / 2, 194);
 
   ctx.fillStyle = '#b8c4c0';
   ctx.font = '15px serif';
@@ -3641,6 +3641,13 @@ if (typeof wx.onShow === 'function') {
     lastTime = Date.now();
     syncBgmState();
   });
+}
+// 分享卡片：标题以备案名开头，与微信主体名称一致
+if (typeof wx.showShareMenu === 'function') {
+  try { wx.showShareMenu({ withShareTicket: false, menus: ['shareAppMessage', 'shareTimeline'] }); } catch (_) {}
+}
+if (typeof wx.onShareAppMessage === 'function') {
+  wx.onShareAppMessage(() => ({ title: '桃木剑下 · 太乙伏魔录青岚守夜' }));
 }
 
 // =========================================================
