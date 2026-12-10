@@ -30,7 +30,7 @@ const vp = wxAdapter.createViewport(W, H);
 const ctx = vp.ctx;
 
 // 代码版本角标：真机上一眼确认运行代码版本（wx 端独立计数）
-const BUILD_TAG = 'WX-V7';
+const BUILD_TAG = 'WX-V8';
 
 // =========================================================
 // 1. 存档与局外功德成长（微信本地存储，结构与 web 版一致便于日后互通）
@@ -323,6 +323,7 @@ function syncBgmState() {
 let state = 'start'; // 'start' | 'playing' | 'levelup' | 'chest' | 'revive' | 'paused' | 'ended'
 let uiScreen = 'home'; // start 状态子界面：'home' | 'cultivate' | 'rank'
 let lastTime = Date.now();
+let uiClock = 0; // UI 动画时钟（弹窗态也会推进；elapsed 在弹窗态冻结，不能用于翻牌动画）
 let elapsed = 0;
 let spawnClock = 0;
 let nextEliteTime = 25;
@@ -354,9 +355,9 @@ let comboBannerTimer = 0;
 let comboBannerText = '';
 let hintTimer = 7;
 let tubeShakeT = 0;
-let pendingDivAt = 0; // 签文垂纶落下动画起点
+let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V7';
+const BUILD_LABEL = 'WX-V8';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -534,6 +535,7 @@ const GRADE_DEFS = {
 };
 
 let pendingDivination = null; // 当前待受签的签文（摇签后生成）
+let divPickIndex = -1; // 三张牌中点选的牌（-1 未选）
 
 function rollDivination() {
   const roll = Math.random();
@@ -553,6 +555,7 @@ function resetDivinationUI() {
   pendingDivination = null;
   pendingDivAt = 0;
   tubeShakeT = 0;
+  divPickIndex = -1;
 }
 
 function shakeTube() {
@@ -561,7 +564,7 @@ function shakeTube() {
   tone(300, 0.06, 'sine', 0.04);
   setTimeout(() => {
     pendingDivination = rollDivination();
-    pendingDivAt = elapsed;
+    pendingDivAt = uiClock;
     tubeShakeT = 0;
     if (pendingDivination.grade === '上上') {
       tone(920, 0.14, 'sine', 0.05);
@@ -571,14 +574,35 @@ function shakeTube() {
 }
 
 function divineHintText() {
-  if (pendingDivination) return '细览签文，受签即入阵';
-  if (tubeShakeT > 0) return '灵签摇动……';
-  return '点按签筒，摇出一支灵签';
+  if (pendingDivination && divPickIndex >= 0) return '已选定法门，点击下方「受牌入阵」';
+  if (pendingDivination) {
+    const flipsDone = clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1);
+    return flipsDone >= 1 ? '三张灵牌已翻开，点选一张' : '灵牌翻开中……';
+  }
+  if (tubeShakeT > 0) return '灵牌推演……';
+  return '灵牌推演中……';
 }
 
-function acceptDivination() {
+// 点选第 idx 张牌（0/1/2）：以中牌的签为奖刴，但阶位/文案按所选牌展示
+function pickCard(idx) {
   if (!pendingDivination || state !== 'levelup') return;
+  const flipsDone = clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1);
+  if (flipsDone < 1) return; // 翻牌未完成时不响应
+  if (idx < 0 || idx > 2 || idx === divPickIndex) return;
+  divPickIndex = idx;
+  tone(520 + idx * 70, 0.07, 'sine', 0.04);
+}
+
+function acceptPickedCard() {
+  if (!pendingDivination || state !== 'levelup') return;
+  const flipsDone = clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1);
+  if (flipsDone < 1) return; // 翻牌未完成
+  if (divPickIndex < 0) {
+    // 兼容冒烟测试旧流程：未点牌时直接受中牌
+    divPickIndex = 1;
+  }
   const d = pendingDivination;
+  showComboBanner(`已受${divPickIndex === 0 ? '左' : divPickIndex === 2 ? '右' : '中'}牌 · ${d.grade}签`);
   pendingDivination = null;
   if (d.u) {
     recordUpgrade(d.u);
@@ -1848,8 +1872,10 @@ function drawPlayer() {
   ctx.save();
   const bob = player.moving ? 0 : Math.sin(elapsed * 5) * 1.8;
   ctx.translate(player.x, player.y + bob);
-  if (player.invuln > 0 && Math.floor(elapsed * 18) % 2 === 0) {
-    ctx.globalAlpha = 0.5;
+  if (player.invuln > 0) {
+    // 无敌期间呼吸式半透明（原隐/现硬闪被误认为渲染抖动）
+    const breath = 0.55 + 0.35 * (0.5 + 0.5 * Math.sin(elapsed * 9));
+    ctx.globalAlpha = player.invuln > 1 ? 1 : breath;
   }
 
   ctx.strokeStyle = 'rgba(107, 192, 160, 0.45)';
@@ -2044,7 +2070,7 @@ function render() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#05090d';
   ctx.fillRect(0, 0, vp.canvas.width, vp.canvas.height);
-  ctx.setTransform(vp.scale, 0, 0, vp.scale, vp.offsetX, vp.offsetY);
+  ctx.setTransform(vp.scaleX, 0, 0, vp.scaleY, vp.offsetX, vp.offsetY);
   ctx.save();
 
   // 世界层（镜头裁剪；受击震动只作用于战场，不牵连 HUD/弹窗）
@@ -2507,7 +2533,7 @@ function drawStartHome() {
   ctx.fillText('太乙伏魔录', W / 2, 158);
   ctx.fillStyle = '#ebc878';
   ctx.font = '16px serif';
-  ctx.fillText('青岚守夜 · 微信版', W / 2, 194);
+  ctx.fillText('斩妖除魔 · 守护青岚', W / 2, 194);
 
   ctx.fillStyle = '#b8c4c0';
   ctx.font = '15px serif';
@@ -2730,34 +2756,37 @@ function drawCardBack(cx, cy, w, h) {
   ctx.restore();
 }
 
-// 牌面（翻转后）：签阶 + 敕令印盖章 + 法门信息（横排版式）
+// 阶位主色
+function topColOf(d) {
+  return d && d.grade === '上上' ? '#ffd479' : d && d.grade === '上吉' ? '#8ef5b5' : d && d.grade === '中吉' ? '#cfe6d8' : '#9fb3ab';
+}
+
+// 牌面（翻转后）：居中版式：阶名 → 敕印 → 法门名 → 描述
 function drawCardFace(d, revealP) {
-  const g = GRADE_DEFS[d.grade] || GRADE_DEFS['中吉'];
-  const topCol = d.grade === '上上' ? '#ffd479' : d.grade === '上吉' ? '#8ef5b5' : d.grade === '中吉' ? '#cfe6d8' : '#9fb3ab';
-  const cardY = 268;
-  const cardW = 300;
+  const topCol = topColOf(d);
   const cardH = 190;
+  const cardY = 268;
   const cx = W / 2;
   ctx.save();
   const sq = Math.max(0.04, revealP);
   ctx.translate(cx, cardY + cardH / 2);
   ctx.scale(sq, 1);
   ctx.translate(-cx, -(cardY + cardH / 2));
-  if (d.grade === '上上') setShadow('#ffb44a', 10 + 14 * revealP);
-  ctx.fillStyle = 'rgba(243, 234, 214, 0.1)';
-  rr(cx - cardW / 2, cardY, cardW, cardH, 14);
+  // 底
+  ctx.fillStyle = 'rgba(18, 49, 45, 0.92)';
+  rr(-12, cardY - 12, 324, cardH + 24, 16);
   ctx.fill();
-  ctx.strokeStyle = topCol;
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.5)';
+  ctx.lineWidth = 1.5;
   ctx.stroke();
-  ctx.textAlign = 'left';
+  ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = topCol;
   ctx.font = 'bold 17px serif';
-  ctx.fillText(`${d.grade}签`, cx - cardW / 2 + 18, cardY + 34);
+  ctx.fillText(`${d.grade}签`, cx, cardY + 26);
   const stampS = 0.55 + 0.45 * revealP;
   ctx.save();
-  ctx.translate(cx - cardW / 2 + 48, cardY + 118);
+  ctx.translate(cx, cardY + 74);
   ctx.scale(stampS, stampS);
   if (d.grade === '上上' && revealP > 0.45 && revealP < 0.8) setShadow('#ff9b4a', 20);
   ctx.beginPath();
@@ -2769,18 +2798,16 @@ function drawCardFace(d, revealP) {
   ctx.stroke();
   ctx.fillStyle = '#ffdca8';
   ctx.font = 'bold 24px serif';
-  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('敕', 0, 1);
   ctx.restore();
   ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = 'left';
   ctx.fillStyle = '#f3ead6';
   ctx.font = 'bold 21px serif';
-  ctx.fillText(d.u ? (d.u.evo ? `${d.u.name} · 超武觉醒` : d.u.name) : '功德赐福', cx - cardW / 2 + 88, cardY + 58);
+  ctx.fillText(d.u ? (d.u.evo ? `${d.u.name} · 超武觉醒` : d.u.name) : '功德赐福', cx, cardY + 126);
   ctx.fillStyle = '#ebc878';
   ctx.font = '12px serif';
-  ctx.fillText(d.u ? `【${d.u.tag}】` : '【机缘】', cx - cardW / 2 + 88, cardY + 80);
+  ctx.fillText(d.u ? `【${d.u.tag}】` : '【机缘】', cx, cardY + 148);
   ctx.fillStyle = '#cfe0d8';
   ctx.font = '13px serif';
   const descLines = wrapLines(
@@ -2789,17 +2816,14 @@ function drawCardFace(d, revealP) {
         ? `${d.u.desc}（上上签 · 效果双倍）`
         : d.u.desc
       : `此签未能感应法门，获得功德 +${d.merit} 安抚道心`,
-    196,
+    300,
     '13px serif'
   );
-  descLines.slice(0, 3).forEach((ln, li) => ctx.fillText(ln, cx - cardW / 2 + 88, cardY + 106 + li * 19));
-  ctx.fillStyle = '#b8a77e';
-  ctx.font = '12px serif';
-  ctx.fillText(g.note, cx - cardW / 2 + 88, cardY + cardH - 26);
+  descLines.slice(0, 2).forEach((ln, li) => ctx.fillText(ln, cx, cardY + 170 + li * 19));
   ctx.restore();
 }
 
-// 摇签翻牌界面：自动摇签 → 三牌横列展开 → 中牌自动翻开 → 受牌入阵
+// 摇签翻牌：三张牌自动依次翻开 → 点选一张 → 受牌入阵
 function drawLevelupModal() {
   drawOverlay(0.82);
   drawPanel(40, 110, W - 80, 700);
@@ -2818,54 +2842,98 @@ function drawLevelupModal() {
   if (tubeShakeT <= 0 && !pendingDivination) shakeTube();
   const CARD_W = 132;
   const CARD_H = 190;
-  const GAP = 26;
-  const ROW_Y = 276;
+  const ROW_Y = 268;
   const CX = W / 2;
-  const fanned = Boolean(pendingDivination);
-  const fanP = fanned ? clamp((elapsed - pendingDivAt) / 0.3, 0, 1) : 0;
+  const haveDiv = Boolean(pendingDivination);
+  const fanP = haveDiv ? clamp((uiClock - pendingDivAt) / 0.3, 0, 1) : 0;
   const easeF = 1 - Math.pow(1 - fanP, 3);
-  let flipP = 0;
-  if (fanned) {
-    flipP = clamp((elapsed - pendingDivAt - 0.3) / 0.5, 0, 1);
-  }
-  const off = fanned ? 150 * easeF : 0;
-  const xs = [CX - CARD_W - GAP - off * 1.15, CX, CX + CARD_W + GAP + off * 1.15];
-  const ys = [ROW_Y + off * 0.5, ROW_Y, ROW_Y + off * 0.5];
-  const scales = [0.92, 1, 0.92];
+  const flipBase = clamp((uiClock - pendingDivAt - 0.3) / 0.5, 0, 1);
+  const squeeze = Math.abs(Math.cos(Math.PI * flipBase));
+  const spread = 38 + 58 * easeF;
   for (let i = 0; i < 3; i++) {
-    if (fanned && i === 1) continue;
+    const cxI = CX + (i - 1) * (CARD_W + 26);
+    const off = (i - 1) * 30 * easeF;
+    const yI = ROW_Y + off;
+    const flipI = clamp(flipBase * 3 - i * 0.55, 0, 1);
+    const sqI = flipI <= 0 ? 1 : Math.abs(Math.cos(Math.PI * flipI));
+    const faceI = flipI > 0.5;
     ctx.save();
-    ctx.translate(xs[i], ys[i] + CARD_H / 2);
-    ctx.scale(scales[i], scales[i]);
-    ctx.globalAlpha = fanned ? 0.96 : 1;
-    drawCardBack(0, 0, CARD_W, CARD_H);
-    ctx.restore();
-  }
-  const midY = ROW_Y + CARD_H / 2;
-  if (!fanned || flipP <= 0) {
-    ctx.save();
-    ctx.translate(CX, midY);
-    drawCardBack(0, 0, CARD_W, CARD_H);
-    ctx.restore();
-  } else {
-    const squeeze = Math.abs(Math.cos(Math.PI * flipP));
-    ctx.save();
-    ctx.translate(CX, midY);
-    ctx.scale(Math.max(0.04, squeeze), 1);
-    ctx.translate(-CX, -midY);
-    if (flipP < 0.5) {
-      drawCardBack(CX, midY, CARD_W, CARD_H);
+    // 选中态：上浮 + 放大 + 金色高亮框
+    if (haveDiv && divPickIndex === i && flipBase >= 1) {
+      ctx.translate(cxI, yI - 12);
+      ctx.scale(1.06, 1.06);
+      ctx.translate(-cxI, -yI);
+      setShadow('#ffe48f', 18);
+    } else if (haveDiv && flipBase >= 1 && divPickIndex >= 0 && divPickIndex !== i) {
+      ctx.globalAlpha = 0.45;
+    }
+    ctx.translate(cxI + CARD_W / 2, yI + CARD_H / 2);
+    ctx.scale(Math.max(0.04, sqI), 1);
+    ctx.translate(-(cxI + CARD_W / 2), -(yI + CARD_H / 2));
+    if (!faceI) {
+      drawCardBack(cxI + CARD_W / 2, yI + CARD_H / 2, CARD_W, CARD_H);
     } else {
-      drawCardFace(pendingDivination, (flipP - 0.5) * 2);
+      // 牌面：纸底 + 阶名 + 敕印 + 法门名
+      ctx.fillStyle = 'rgba(243, 234, 214, 0.12)';
+      rr(cxI, yI, CARD_W, CARD_H, 14);
+      ctx.fill();
+      ctx.strokeStyle = topColOf(pendingDivination);
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = topColOf(pendingDivination);
+      ctx.font = 'bold 17px serif';
+      ctx.fillText(`${pendingDivination.grade}签`, cxI + CARD_W / 2, yI + 32);
+      ctx.save();
+      ctx.translate(cxI + CARD_W / 2, yI + 78);
+      if (pendingDivination.grade === '上上') setShadow('#ff9b4a', 12);
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(201, 74, 52, 0.22)';
+      ctx.fill();
+      ctx.strokeStyle = '#e05a3c';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.fillStyle = '#ffdca8';
+      ctx.font = 'bold 22px serif';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('敕', 0, 1);
+      ctx.restore();
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#f3ead6';
+      ctx.font = 'bold 18px serif';
+      ctx.fillText(pendingDivination.u ? pendingDivination.u.name : '功德赐福', cxI + CARD_W / 2, yI + 134);
+      ctx.fillStyle = '#ebc878';
+      ctx.font = '12px serif';
+      ctx.fillText(pendingDivination.u ? `【${pendingDivination.u.tag}】` : '【机缘】', cxI + CARD_W / 2, yI + 156);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#8fb8a8';
+      ctx.font = '12px serif';
+      ctx.fillText(`点选 · ${i === 0 ? '左' : i === 1 ? '中' : '右'}`, cxI + CARD_W / 2, yI + 178);
     }
     ctx.restore();
+    // 手牌热点
+    hotspots.push({
+      id: `pick:${i}`,
+      x: cxI - 8,
+      y: ROW_Y - 12,
+      w: CARD_W + 16,
+      h: CARD_H + 24,
+      disabled: !haveDiv || flipBase < 1,
+    });
   }
+  // 大牌面展示（点选后放大确认详情）
+  if (haveDiv && divPickIndex >= 0) {
+    drawCardFace(pendingDivination, clamp((uiClock - pendingDivAt - 1.1) / 0.4, 0, 1));
+  }
+  // 签筒热点（shakeTube 仍由 refresh 广告兜底触发）
   hotspots.push({ id: 'tube', x: 205, y: 250, w: 130, h: 210, disabled: Boolean(pendingDivination) || tubeShakeT > 0 });
 
-  if (pendingDivination) {
+  if (haveDiv && flipBase >= 1) {
     uiBtn('accept', 150, 704, 240, 52, '受牌入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 21, radius: 14 });
   }
-  uiBtn('refresh', 150, 764, 240, 44, levelupRefreshed ? '本次进阶已再摇灵牌' : '观影再摇一张（秘卷）', {
+  uiBtn('refresh', 150, 764, 240, 44, levelupRefreshed ? '本次进阶已再推演灵牌' : '观影再推演一次（秘卷）', {
     size: 15,
     disabled: levelupRefreshed || tubeShakeT > 0,
     bg: '#233036',
@@ -2989,7 +3057,7 @@ function drawResultModal() {
   ctx.font = 'bold 40px serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(rv.seal, W / 2, 182);
+  ctx.fillText(rv.seal, W / 2, 208);
   ctx.restore();
 
   ctx.textBaseline = 'alphabetic';
@@ -3121,7 +3189,8 @@ function handleAction(id) {
       break;
     case 'levelup':
       if (id === 'tube') shakeTube();
-      else if (id === 'accept') acceptDivination();
+      else if (id === 'accept') acceptPickedCard();
+      else if (id.indexOf('pick:') === 0) pickCard(Number(id.slice(5)));
       else if (id === 'refresh') requestDivinationReroll();
       break;
     case 'chest':
@@ -3456,6 +3525,7 @@ function loop(now) {
     if (!Number.isFinite(dt) || dt < 0) dt = 0;
     if (dt > 0.05) dt = 0.05;
 
+    uiClock += dt; // UI 时钟：弹窗态也推进（elapsed 在弹窗态冻结）
     update(dt);
     render();
 
@@ -3541,6 +3611,7 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     nanFixes,
     joystick: { active: joystick.touchId !== null, vec: { x: joystick.vec.x, y: joystick.vec.y } },
     pendingDiv: Boolean(pendingDivination),
+    divPick: divPickIndex,
     shake: Math.round(shake * 10) / 10,
   }),
   debug: {

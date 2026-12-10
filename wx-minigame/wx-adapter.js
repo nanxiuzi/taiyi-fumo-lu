@@ -12,8 +12,9 @@ const WX_AD_UNIT_IDS = {
 
 function createViewport(logicalW, logicalH) {
   // 画布尺寸 = 屏幕 CSS 像素 × dpr；但触摸坐标映射全部使用【屏幕 CSS 像素坐标系】。
+  // X/Y 独立缩放：画面铺满全屏，不留上下黑边（异形屏/宽高比≠逻辑比例时轻微拉伸）。
   // 部分真机上 windowWidth×pixelRatio ≠ 实际物理像素（系统缩放/异形屏），
-  // 若映射乘 dpr 会导致触点整体偏移、按钮点不中 —— 与 dpr 彻底解耦。
+  // 映射不乘 dpr，与 dpr 彻底解耦。
   let sys;
   try {
     sys = wx.getSystemInfoSync();
@@ -27,42 +28,36 @@ function createViewport(logicalW, logicalH) {
   canvas.width = Math.round(sw * dpr);
   canvas.height = Math.round(sh * dpr);
 
-  // CSS 像素下的适配因子
-  const cssScale = Math.min(sw / logicalW, sh / logicalH);
-  const cssOffX = (sw - logicalW * cssScale) / 2;
-  const cssOffY = (sh - logicalH * cssScale) / 2;
-  // 设备像素下的适配因子（画布变换用；render() 直接引用 vp.scale/offsetX/offsetY）
-  const scale = cssScale * dpr;
-  const offsetX = cssOffX * dpr;
-  const offsetY = cssOffY * dpr;
+  // CSS 像素下的适配因子（X/Y 独立）
+  const scaleX = sw / logicalW;
+  const scaleY = sh / logicalH;
 
   return {
     canvas,
     ctx: canvas.getContext('2d'),
     dpr,
-    scale,
-    offsetX,
-    offsetY,
+    // 设备像素下的适配因子（画布变换用；render() 引用 vp.scaleX/scaleY/offsetX/offsetY）
+    scaleX: scaleX * dpr,
+    scaleY: scaleY * dpr,
+    offsetX: 0,
+    offsetY: 0,
     logicalW,
     logicalH,
     // 触摸（wx 触摸事件坐标 = 屏幕 CSS 像素）→ 逻辑坐标
     toLogical(clientX, clientY) {
-      return {
-        x: (clientX - cssOffX) / cssScale,
-        y: (clientY - cssOffY) / cssScale,
-      };
+      return { x: clientX / scaleX, y: clientY / scaleY };
     },
     // 屏幕 CSS 像素坐标 → 逻辑坐标
     fromScreen(sx, sy) {
-      return { x: (sx - cssOffX) / cssScale, y: (sy - cssOffY) / cssScale };
+      return { x: sx / scaleX, y: sy / scaleY };
     },
     // 逻辑坐标 → 屏幕 CSS 像素坐标
     toScreen(lx, ly) {
-      return { x: lx * cssScale + cssOffX, y: ly * cssScale + cssOffY };
+      return { x: lx * scaleX, y: ly * scaleY };
     },
     // 复位到「逻辑坐标层」变换（设备像素画布上乘回 dpr）：之后可直接用逻辑坐标画 HUD 与文字
     resetTransform(ctx2d) {
-      ctx2d.setTransform(scale, 0, 0, scale, offsetX, offsetY);
+      ctx2d.setTransform(scaleX * dpr, 0, 0, scaleY * dpr, 0, 0);
     },
   };
 }
@@ -115,8 +110,8 @@ function tone(freq = 500, dur = 0.06, type = 'triangle', vol = 0.04) {
     osc.frequency.value = freq;
     gain.gain.setValueAtTime(vol, ac.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + dur);
+    gain.gain.connect(ac.destination);
     osc.connect(gain);
-    gain.connect(ac.destination);
     osc.start();
     osc.stop(ac.currentTime + dur);
   } catch (_) {}
@@ -130,8 +125,11 @@ function vibrate() {
 
 function showRewardedAd(slot) {
   return new Promise((resolve) => {
+    // 占位广告位阶段：广告组件缺失或 show/load 失败时直接透发放行，
+    // 避免「观影复活/双倍/再抽」在真机上无反应（接入正式广告位后移除此透传）。
+    const passthrough = () => ({ rewarded: true, channel: 'wx', passthrough: true });
     if (typeof wx.createRewardedVideoAd !== 'function') {
-      resolve({ rewarded: false, reason: 'unsupported' });
+      resolve(passthrough());
       return;
     }
     const adUnitId = WX_AD_UNIT_IDS[slot] || WX_AD_UNIT_IDS.revive;
@@ -146,7 +144,7 @@ function showRewardedAd(slot) {
       .catch(() => videoAd.load().then(() => videoAd.show()))
       .catch((err) => {
         videoAd.offClose(onClose);
-        resolve({ rewarded: false, channel: 'wx', error: err });
+        resolve(Object.assign(passthrough(), { error: err }));
       });
   });
 }

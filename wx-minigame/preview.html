@@ -53,26 +53,29 @@
   // —— CJS 桥：wx-adapter.js 以 module.exports 结尾，game.js 调 require 加载 ——
   window.module = { exports: {} };
   window.require = () => window.module.exports;
-  // 开发辅助：#god 每 1.2s 送经验，快速触发升级/摇签界面（仅预览壳，不入包）
+  // 开发辅助：#god 每 1.2s 送经验，快速触发升级/摇签界面（仅预览壳，不入包；弹窗态不灌，避免重置翻牌动画）
   if (location.hash.includes('god')) {
     setInterval(() => {
       const D = window.__OHMYGAME_PLAYTEST__ && window.__OHMYGAME_PLAYTEST__.debug;
-      if (D && D.gainExp) D.gainExp(20);
+      if (D && D.gainExp) {
+        const st = window.__OHMYGAME_PLAYTEST__.snapshot().state;
+        if (st === 'playing' || st === 'start') D.gainExp(20); // 弹窗态不灌，避免重置翻牌动画
+      }
     }, 1200);
   }
-  // 像素探针：#probe 对关键逻辑坐标采样颜色（逻辑→设备：x*0.7222*2, (y*0.7222+111.44)*2）
+  // 像素探针：#probe 对关键逻辑坐标采样颜色（逻辑→设备：x*(sw/540)*2, y*(sh/860)*2，X/Y 独立缩放）
   if (location.hash.includes('probe')) {
     const pts = [
       ['牌堆中心', 270, 371], ['左牌', 124, 410], ['右牌', 416, 410],
-      ['牌面阶名', 172, 300], ['牌面敕印环', 194, 386],
+      ['大牌面阶名', 270, 294], ['大牌面敕印', 270, 342],
       ['受牌钮', 270, 730],
       ['观影钮', 270, 786], ['HUD波次行', 300, 80], ['HUD血条行', 300, 38],
     ];
     const c2 = canvas.getContext('2d');
     setInterval(() => {
       const out = pts.map(([n, lx, ly]) => {
-        const dx = Math.round(lx * 0.72222 * 2);
-        const dy = Math.round((ly * 0.72222 + 111.44) * 2);
+        const dx = Math.round(lx * (390 / 540) * 2);
+        const dy = Math.round(ly * (844 / 860) * 2);
         const d = c2.getImageData(dx, dy, 1, 1).data;
         return `${n}=#${[d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
       });

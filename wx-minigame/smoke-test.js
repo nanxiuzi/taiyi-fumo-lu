@@ -135,9 +135,9 @@ async function main() {
   const D = () => globalThis.__OHMYGAME_PLAYTEST__.debug;
 
   const stepMany = (n, ms = 16.7) => { for (let i = 0; i < n; i++) handle.step(ms); };
-  // 视口换算：逻辑 540x860 → 屏幕 CSS 像素（390x844）：cssScale=390/540≈0.7222, cssOffY≈111.4
-  // 触摸事件坐标即 CSS 像素（新坐标系），与真机 wx 触摸事件一致
-  const phys = (lx, ly) => ({ x: lx * 0.7222, y: ly * 0.7222 + 111.44 });
+  // 视口换算：逻辑 540x860 → 屏幕 CSS 像素（390x844），X/Y 独立缩放铺满全屏（WX-V8 起）
+  // scaleX=390/540≈0.7222, scaleY=844/860≈0.9814；触摸事件坐标即 CSS 像素，与真机 wx 一致
+  const phys = (lx, ly) => ({ x: lx * (390 / 540), y: ly * (844 / 860) });
   // UI 点击 = 先渲染刷新热点表 → 触摸 → 再渲染两帧
   const tapL = (lx, ly) => {
     stepMany(2);
@@ -217,7 +217,8 @@ async function main() {
   await new Promise((r) => setTimeout(r, 780));
   s = P();
   check('摇签完成，签文出现', s.pendingDiv === true, `pendingDiv=${s.pendingDiv}`);
-  tapL(270, 714); // 受签入阵
+  stepMany(54); // 等三张牌自动翻开动画播完（扇开 0.3s + 翻面 0.5s ≈ 0.8s）
+  tapL(270, 714); // 受牌入阵
   s = P();
   check('受签后回到战斗', s.state === 'playing');
 
@@ -316,7 +317,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V7' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V8' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);
