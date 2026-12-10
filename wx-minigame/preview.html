@@ -36,10 +36,19 @@
     onShow: (fn) => { window.__wxShow = fn; },
     onHide: (fn) => {},
     vibrateShort() {}, vibrateLong() {},
-    createRewardedVideoAd: () => ({
-      load: async () => {}, show: async () => {},
-      onClose(fn) { this._close = fn; }, onError(fn) { this._err = fn; },
-    }),
+    // 广告桩：show 后 400ms 自动回调 onClose({isEnded:true})，模拟完整观看；
+    // 修复旧桩 onClose 永不触发导致复活/再摇/双倍在预览壳全部卡死的问题（仅开发壳，不入包）
+    createRewardedVideoAd: () => {
+      const ad = {
+        load: async () => {},
+        onClose(fn) { ad._close = fn; },
+        onError(fn) { ad._err = fn; },
+      };
+      ad.show = async () => {
+        setTimeout(() => { if (ad._close) ad._close({ isEnded: true }); }, 400);
+      };
+      return ad;
+    },
   };
   function dispatch(list, e) {
     const rect = canvas.getBoundingClientRect();

@@ -187,6 +187,21 @@ async function main() {
   s = P();
   check('符箓自动射击', fired || s.enemies === 0, `shots=${s.shots}`);
 
+  console.log('\n== 3.5 P0-2 新手保护曲线（DEC-20261210-001） ==');
+  s = P();
+  check('首局按新手曲线 expNeed=5', s.expNeed === 5, `expNeed=${s.expNeed}`);
+  check('局数计数初始 0', (D().save.runsPlayed || 0) === 0);
+  D().gainExp(5);
+  s = P();
+  check('5 点经验即升级（首局更易触发摇签）', s.state === 'levelup' && s.level === 2, `state=${s.state} lv=${s.level}`);
+  check('新手期升级曲线 1.12 倍', s.expNeed === 6, `expNeed=${s.expNeed}`);
+  tapL(270, 300); // 点签筒
+  await new Promise((r) => setTimeout(r, 780));
+  stepMany(54);
+  tapL(270, 714); // 受牌入阵
+  s = P();
+  check('首局受签入阵回到战斗', s.state === 'playing');
+
   console.log('\n== 4. 摇杆移动 + NaN 防火墙 ==');
   const startX = D().player.x;
   const startY = D().player.y;
@@ -318,7 +333,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V9' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V10' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);

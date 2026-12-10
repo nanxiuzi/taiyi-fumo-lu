@@ -186,6 +186,7 @@ function loadSave() {
     selectedStage: 'qinglan',
     talents: { attack: 0, hp: 0, speed: 0, crit: 0 },
     endlessBest: 0,
+    runsPlayed: 0,
   };
   const parsed = wxAdapter.loadStorage(SAVE_KEY, null);
   if (!parsed || typeof parsed !== 'object') return fallback;
@@ -194,6 +195,7 @@ function loadSave() {
     endlessBest: Math.max(0, Number(parsed.endlessBest) || 0),
     merit: Math.max(0, Number(parsed.merit) || 0),
     bestScore: Math.max(0, Number(parsed.bestScore) || 0),
+    runsPlayed: Math.max(0, Math.floor(Number(parsed.runsPlayed) || 0)),
     clearedStages: Array.isArray(parsed.clearedStages) ? parsed.clearedStages : [],
     selectedStage: STAGES.some((s) => s.id === parsed.selectedStage) ? parsed.selectedStage : 'qinglan',
     talents: {
@@ -208,7 +210,10 @@ function loadSave() {
 let save = loadSave();
 
 function persistSave() {
-  wxAdapter.saveStorage(SAVE_KEY, save);
+  // runsPlayed 只用于新手期判定，不落盘（老档兼容）
+  const persist = Object.assign({}, save);
+  delete persist.runsPlayed;
+  wxAdapter.saveStorage(SAVE_KEY, persist);
   wxAdapter.submitWxFriendScore(save.bestScore);
 }
 
@@ -216,6 +221,12 @@ function isStageUnlocked(stageIndex) {
   const st = STAGES[stageIndex];
   if (!st.requires) return true;
   return save.clearedStages.includes(st.requires);
+}
+
+// P0-2 新手保护（DEC-20261210-001 accepted）：前 3 局放宽 expNeed 曲线并调缓首波妖潮，
+// 保证首局至少完成一次「摇签→受签入阵」，避免核心卖点在首局缺席
+function isNewbieRun() {
+  return (save.runsPlayed || 0) < 3;
 }
 
 function getCurrentStage() {
@@ -360,7 +371,7 @@ let hintTimer = 7;
 let tubeShakeT = 0;
 let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V9';
+const BUILD_LABEL = 'WX-V10';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -667,7 +678,9 @@ function gainExp(n) {
   if (exp >= expNeed) {
     exp -= expNeed;
     level += 1;
-    expNeed = Math.round(expNeed * 1.32);
+    // 新手期放缓曲线（1.12 vs 1.32）：前 3 局升级频率提升约 40%
+    if (isNewbieRun()) expNeed = Math.max(4, Math.round(expNeed * 1.12));
+    else expNeed = Math.round(expNeed * 1.32);
     spawnAccel += 0.04;
     state = 'levelup';
     levelupRefreshed = false;
@@ -721,6 +734,7 @@ function finishGame(win) {
   if (isEndlessRun()) {
     save.endlessBest = Math.max(save.endlessBest || 0, endlessWave + 1);
   }
+  save.runsPlayed = (save.runsPlayed || 0) + 1;
   let unlockMsg = '';
   if (win && !isEndlessRun()) {
     if (!save.clearedStages.includes(activeStage.id)) save.clearedStages.push(activeStage.id);
@@ -3449,7 +3463,7 @@ function resetRun() {
   score = 0;
   level = 1;
   exp = 0;
-  expNeed = 6;
+  expNeed = isNewbieRun() ? 5 : 6;
   combo = 0;
   comboTimer = 0;
   lastComboMilestone = 0;
@@ -3459,7 +3473,7 @@ function resetRun() {
   endlessWave = 0;
   endlessBossClock = 8;
   endlessWaveClock = 0;
-  spawnAccel = 1;
+  spawnAccel = isNewbieRun() ? 0.7 : 1;
   enemies = [];
   shots = [];
   enemyShots = [];

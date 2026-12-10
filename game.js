@@ -221,6 +221,7 @@ window.addEventListener('unhandledrejection', (e) => {
       selectedStage: 'qinglan',
       talents: { attack: 0, hp: 0, speed: 0, crit: 0 },
       endlessBest: 0,
+      runsPlayed: 0,
     };
     try {
       const raw = localStorage.getItem(SAVE_KEY);
@@ -230,6 +231,7 @@ window.addEventListener('unhandledrejection', (e) => {
         endlessBest: Math.max(0, Number(parsed.endlessBest) || 0),
         merit: Math.max(0, Number(parsed.merit) || 0),
         bestScore: Math.max(legacyBest, Number(parsed.bestScore) || 0),
+        runsPlayed: Math.max(0, Math.floor(Number(parsed.runsPlayed) || 0)),
         clearedStages: Array.isArray(parsed.clearedStages) ? parsed.clearedStages : [],
         selectedStage: STAGES.some((s) => s.id === parsed.selectedStage) ? parsed.selectedStage : 'qinglan',
         talents: {
@@ -247,8 +249,11 @@ window.addEventListener('unhandledrejection', (e) => {
   let save = loadSave();
 
   function persistSave() {
+    // runsPlayed 只用于新手期判定，不落盘（老档兼容）
+    const persistData = Object.assign({}, save);
+    delete persistData.runsPlayed;
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+      localStorage.setItem(SAVE_KEY, JSON.stringify(persistData));
       localStorage.setItem(LEGACY_KEY, String(save.bestScore));
     } catch (_) {}
     if (window.TaiyiPlatform && typeof window.TaiyiPlatform.saveCloudSave === 'function') {
@@ -343,7 +348,7 @@ window.addEventListener('unhandledrejection', (e) => {
   // 精灵贴图加载诊断：贴图未全部就绪时在右上角给出可见计数（真机/受限环境排查用）
   let nanFixes = 0;
   // 代码版本角标：用户一眼确认运行的是新代码（对抗陈旧缓存的终极诊断；升版时同步改此处与 index.html 的 ?v=）
-  const BUILD_TAG = 'V4';
+  const BUILD_TAG = 'V5';
   function drawSpriteDiag() {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -890,7 +895,7 @@ let hitFx = []; // 攻击特效命中火花（十字星）
     score = 0;
     level = 1;
     exp = 0;
-    expNeed = 7;
+    expNeed = isNewbieRun() ? 5 : 7;
     shake = 0;
     bossSpawned = false;
     hasMoved = false;
@@ -898,7 +903,7 @@ let hitFx = []; // 攻击特效命中火花（十字星）
     endlessWaveClock = 0;
     endlessBossClock = 30;
     endlessBestScore = 0;
-    spawnAccel = 1;
+    spawnAccel = isNewbieRun() ? 0.7 : 1;
     warnings = [];
     warnPeak = 0;
     sceneryFx = [];
@@ -1284,11 +1289,17 @@ let hitFx = []; // 攻击特效命中火花（十字星）
     playSfx('levelup', 920, 0.22);
   }
 
+  // P0-2 新手保护（DEC-20261210-001 accepted）：前 3 局放宽 expNeed 曲线并调缓首波妖潮
+  function isNewbieRun() {
+    return (save.runsPlayed || 0) < 3;
+  }
+
   function gainExp(amount) {
     exp += amount;
     if (exp >= expNeed && state === 'playing') {
       exp -= expNeed;
-      expNeed = Math.ceil(expNeed * 1.32);
+      if (isNewbieRun()) expNeed = Math.max(4, Math.ceil(expNeed * 1.12));
+      else expNeed = Math.ceil(expNeed * 1.32);
       level += 1;
       showChoices();
     }
@@ -1380,6 +1391,7 @@ let hitFx = []; // 攻击特效命中火花（十字星）
       }
       playSfx('levelup', 880, 0.2);
     }
+    save.runsPlayed = (save.runsPlayed || 0) + 1;
     persistSave();
     lastRunUpgrades = newUpgradeNames();
 
@@ -1628,7 +1640,8 @@ let hitFx = []; // 攻击特效命中火花（十字星）
     // 刷怪逻辑（按关卡难度与波次权重）
     spawnClock -= dt;
     if (spawnClock <= 0) {
-      const baseRate = Math.max(0.28, (1.05 - elapsed * 0.008) / Math.sqrt(activeStage.difficulty));
+      let baseRate = Math.max(0.28, (1.05 - elapsed * 0.008) / Math.sqrt(activeStage.difficulty));
+      if (isNewbieRun()) baseRate *= 1.4; // 新手期妖潮密度下调 30%
       spawnClock = Math.max(0.16, baseRate / spawnAccel);
       const r = Math.random();
       if (elapsed > 20 && r < activeStage.spawnWeights.guard) spawnEnemy('guard');
