@@ -2,7 +2,7 @@
   "description": "太乙伏魔录 - 微信小游戏项目配置",
   "compileType": "game",
   "libVersion": "latest",
-  "appid": "touristappid",
+  "appid": "wx92c6b42e25b2340a",
   "projectname": "taiyi-fumo-lu",
   "setting": {
     "urlCheck": false,
