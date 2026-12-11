@@ -14,6 +14,31 @@ const WX_AD_UNIT_IDS = {
   double: 'adunit-taiyi-double-placeholder',
 };
 
+// WX-V17.6：激励视频在小游戏端是【全局单例】。官方原文：
+//   「即使使用多个广告位 id 创建多个激励视频广告，返回的仍然是第一个创建的
+//     广告实例，所以广告数据只会统计到第一个创建的广告位里面。」
+// 不传 multiton 时，divination（再摇）和 double（双倍）的播放量会全部记到
+// 第一个创建的 revive（复活）位账上 —— 键名改对了，收益还是记错位。
+// 对策：① 创建时带 multiton（基础库 2.8.0+ 支持，低版本忽略该参数退回单例，
+//       不会报错）；② 按 slot 缓存实例，最多 3 个，避免多例模式实例过多拖性能；
+//       ③ adunit 被换掉时销毁旧实例，避免旧 id 继续计费。
+const adInstances = Object.create(null); // slot -> { adUnitId, ad }
+
+// 取（或创建）某个广告位专属的激励视频实例。
+// 复用实例是官方推荐做法：创建一次、重复 show，不必每次重建。
+function getAdInstance(slot, adUnitId) {
+  const cached = adInstances[slot];
+  if (cached && cached.adUnitId === adUnitId) return cached.ad;
+  if (cached && typeof cached.ad.destroy === 'function') {
+    try { cached.ad.destroy(); } catch (_) {}
+  }
+  const ad = wx.createRewardedVideoAd({ adUnitId, multiton: true });
+  // 基础库 < 2.0.4 时返回 undefined，交给 showRewardedAd 的 catch 兜底
+  if (!ad) throw new Error('no-ad-instance');
+  adInstances[slot] = { adUnitId, ad };
+  return ad;
+}
+
 // 占位 adunit 统一后缀：只要还带着 placeholder 就说明流量主还没开，
 // 这种包绝不能放奖（见 showRewardedAd 尾注）。
 const ADUNIT_PLACEHOLDER_MARK = '-placeholder';
@@ -193,6 +218,8 @@ function showRewardedAd(slot) {
     //   1) 占位 adunit（流量主未开）→ 只在开发/体验版放行，正式版一律不发奖；
     //   2) 广告组件不存在或 show/load 失败 → 只有开发版放行，正式版不发奖；
     //   3) 正常播放 → 以 videoAd.onClose 的 isEnded 为准（看到底才发奖）。
+    // 另：实例按 slot 缓存并带 multiton，否则小游戏全局单例会让三个位的
+    // 收益全记到第一个创建的广告位上（见 adInstances 注释）。
     const devBypass = () => ({ rewarded: true, channel: 'wx', bypass: 'dev' });
     const fail = (reason) => (isDevEnv()
       ? Object.assign(devBypass(), { bypassReason: reason })
@@ -211,7 +238,7 @@ function showRewardedAd(slot) {
 
     let videoAd;
     try {
-      videoAd = wx.createRewardedVideoAd({ adUnitId });
+      videoAd = getAdInstance(slot, adUnitId);
     } catch (err) {
       resolve(fail('create-failed'));
       return;
@@ -221,15 +248,20 @@ function showRewardedAd(slot) {
     const finish = (payload) => {
       if (settled) return;
       settled = true;
-      try { videoAd.offClose(onClose); } catch (_) {}
+      try { if (typeof videoAd.offClose === 'function') videoAd.offClose(onClose); } catch (_) {}
+      try { if (typeof videoAd.offError === 'function') videoAd.offError(onError); } catch (_) {}
       resolve(payload);
     };
     const onClose = (res) => {
       const watched = !res || Boolean(res.isEnded);
       finish({ rewarded: watched, channel: 'wx', incomplete: !watched });
     };
-    videoAd.onClose(onClose);
     const onError = (err) => finish(fail(`show-failed:${(err && err.errMsg) || 'unknown'}`));
+    // 复用实例前先清空上一轮监听：否则 onClose/onError 会随播放次数线性累积，
+    // 一次展示触发多次回调（官方 FAQ「关闭事件触发多次」）。不传参即清空全部。
+    try { if (typeof videoAd.offClose === 'function') videoAd.offClose(); } catch (_) {}
+    try { if (typeof videoAd.offError === 'function') videoAd.offError(); } catch (_) {}
+    videoAd.onClose(onClose);
     try { videoAd.onError(onError); } catch (_) {}
     videoAd
       .show()

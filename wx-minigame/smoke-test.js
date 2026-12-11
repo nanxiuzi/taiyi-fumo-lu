@@ -10,6 +10,9 @@ const Module = require('module');
 
 const storageMap = new Map();
 let adCalls = [];
+// WX-V17.6：记录每次 createRewardedVideoAd 的入参，验多例模式与实例复用
+let adCreates = [];
+let adLast = null; // 最近创建的实例，供监听器累积断言
 // WX-V17.5：广告环境与播放结局可切换，用于验「未看完不发奖」
 let envVersion = 'trial';
 let adEnded = true;
@@ -57,18 +60,32 @@ function makeWxStub(canvasStub) {
     // WX-V17.5：可控环境判定。默认模拟「体验版」，让占位广告位可放行，
     // 否则现有「观影复活」断言在占位 adunit 下会因不发奖而全挂。
     getAccountInfoSync: () => ({ miniProgram: { envVersion: envVersion } }),
-    createRewardedVideoAd: ({ adUnitId }) => {
+    createRewardedVideoAd: ({ adUnitId, multiton }) => {
+      adCreates.push({ adUnitId, multiton });
       const ad = {
         load: () => Promise.resolve(),
         show: () => {
           adCalls.push(adUnitId);
+          adLast = ad; // 以真正展示过的实例为准（复用实例不会重新 create）
           // 模拟用户观看后微信回调 onClose({ isEnded })
           setImmediate(() => { if (ad._close) ad._close({ isEnded: adEnded }); });
           return Promise.resolve();
         },
-        onClose(fn) { ad._close = fn; },
-        offClose() { ad._close = null; },
-        onError() {},
+        onClose(fn) { ad._close = fn; ad._nClose = (ad._nClose || 0) + 1; },
+        offClose(fn) {
+          // 不传参 = 清空全部监听（与真实 API 一致）
+          if (fn === undefined) { ad._close = null; ad._nClose = 0; }
+          else if (ad._close === fn) { ad._close = null; }
+        },
+        onError(fn) { ad._errFn = fn; ad._nErr = (ad._nErr || 0) + 1; },
+        offError(fn) {
+          if (fn === undefined) { ad._errFn = null; ad._nErr = 0; }
+          else if (ad._errFn === fn) { ad._errFn = null; }
+        },
+        _close: null,
+        _nClose: 0,
+        _errFn: null,
+        _nErr: 0,
         _close: null,
       };
       return ad;
@@ -400,7 +417,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V17.5' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V17.6' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log('\n== 13. WX-V17.2 顶部安全区与底部技能栏 ==');
   // 用干净的局查底栏：长跑后玩家可能已捡到法门，直接用长跑快照会变成 flaky 断言
@@ -508,6 +525,33 @@ async function main() {
   const fullRes = await WXA.showRewardedAd('revive');
   check('看完视频才发奖', fullRes.rewarded === true, JSON.stringify(fullRes));
   WXA.WX_AD_UNIT_IDS.revive = realId; // 还原占位 id
+  // WX-V17.6：激励视频在小游戏端是【全局单例】——不传 multiton 时，即使传了
+  // 三个不同的 adunit，createRewardedVideoAd 返回的仍是第一个创建的实例，
+  // 广告数据也只统计到那一个位上，收益静默记错。三点必需：
+  // ① 创建时带 multiton；② 同一 slot 复用实例（不重建）；③ 各 slot 各有实例。
+  check('多例模式：同一广告位复用实例', adCreates.length === 1, `creates=${adCreates.length}`);
+  check('多例模式：创建带 multiton 标记',
+    adCreates.every((c) => c.multiton === true), JSON.stringify(adCreates));
+  const keepIds = Object.assign({}, WXA.WX_AD_UNIT_IDS);
+  WXA.WX_AD_UNIT_IDS.revive = 'adunit-real-a';
+  WXA.WX_AD_UNIT_IDS.divination = 'adunit-real-b';
+  WXA.WX_AD_UNIT_IDS.double = 'adunit-real-c';
+  const adBase = adCreates.length;
+  await WXA.showRewardedAd('divination');
+  await WXA.showRewardedAd('double');
+  await WXA.showRewardedAd('divination');
+  const madeIds = adCreates.slice(adBase).map((c) => c.adUnitId);
+  check('多例模式：不同广告位各自建实例',
+    madeIds.length === 2 && new Set(madeIds).size === 2, madeIds.join(','));
+  check('多例模式：各实例绑定自己的 adunit',
+    madeIds.indexOf('adunit-real-b') >= 0 && madeIds.indexOf('adunit-real-c') >= 0 &&
+      madeIds.indexOf('adunit-real-a') < 0, madeIds.join(','));
+  // 实例被复用后，监听器必须在每次展之前清空；否则 onClose/onError 会随
+  // 播放次数线性累积，一次错误回调触发多轮 finish（官方 FAQ 专列过）。
+  check('多例模式：复用实例不累积监听',
+    Boolean(adLast) && adLast._nClose <= 1 && adLast._nErr <= 1,
+    `close=${adLast && adLast._nClose} err=${adLast && adLast._nErr}`);
+  Object.assign(WXA.WX_AD_UNIT_IDS, keepIds);
   envVersion = 'trial';
 
   // 未发奖时必须有屏显反馈（否则玩家当卡死）

@@ -389,7 +389,7 @@ let lvGraceUntil = 0; // WX-V17.1：受牌后至此前不弹下一次翻牌
 let lastDivAcceptAt = 0;
 const DIV_MIN_GAP = 8;
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V17.5';
+const BUILD_LABEL = 'WX-V17.6';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
