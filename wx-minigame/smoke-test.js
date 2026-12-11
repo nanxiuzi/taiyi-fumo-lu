@@ -372,7 +372,37 @@ async function main() {
   D().damagePlayer(99999);
   s = P();
   check('首次濒死进入复活界面', s.state === 'revive');
-  tapL(270, 460); // 观影复活
+  stepMany(2); // 走一帧，让复活屏热区真正注册
+  {
+    // WX-V17.9：新手期 + 广告位已配置 → 两个按钮同时在场，位置固定不漂移。
+    // 锁定这条最容易脱靶的三钮布局：免费 420 / 观影 490 / 结算 562。
+    const hs = D().hotspotList();
+    // reviveAd 有两条（精确钮 + 宽幅兜底），取第一条＝精确钮（命中测试同样先精确后兜底）
+    const pick = (id) => hs.find((h) => h.id === id);
+    const freeH = pick('reviveFree');
+    const adH = pick('reviveAd');
+    const skipH = pick('reviveSkip');
+    check('免费钮与观影钮同时在场', Boolean(freeH) && Boolean(adH), hs.map((h) => h.id).join('|'));
+    // 按钮绝对位置靠「相对结算钮的间距」锁死：420/490/562 → 差 142 / 72。
+    // （热点 y 含 uiShiftY 弹窗偏移，不能直接跟逻辑 y 比）
+    check('免费钮比结算钮高 142（逻辑 420 vs 562）',
+      Boolean(freeH) && Boolean(skipH) && Math.round(skipH.y - freeH.y) === 142,
+      `free=${freeH && freeH.y} skip=${skipH && skipH.y}`);
+    check('观影钮比结算钮高 72（逻辑 490 vs 562）',
+      Boolean(adH) && Boolean(skipH) && Math.round(skipH.y - adH.y) === 72,
+      `ad=${adH && adH.y} skip=${skipH && skipH.y}`);
+    check('两钮不重叠（免费下沿 < 观影上沿）',
+      Boolean(freeH) && Boolean(adH) && (freeH.y + freeH.h) <= adH.y,
+      `freeEnd=${freeH && freeH.y + freeH.h} adStart=${adH && adH.y}`);
+    // 宽幅兜底热区不能上探压到免费钮
+    {
+      const all = hs.filter((h) => h.id === 'reviveAd');
+      const wide = all[all.length - 1];
+      check('观影兜底热区不压免费钮', all.length < 2 || !freeH || wide.y >= freeH.y + freeH.h,
+        `wideY=${wide && wide.y} freeEnd=${freeH && freeH.y + freeH.h}`);
+    }
+  }
+  tapL(270, 519); // 观影复活（WX-V17.9 起按钮下移到 490）
   await new Promise((r) => setTimeout(r, 60));
   stepMany(2);
   s = P();
@@ -454,7 +484,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V17.8' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V17.9' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log('\n== 13. WX-V17.2 顶部安全区与底部技能栏 ==');
   // 用干净的局查底栏：长跑后玩家可能已捡到法门，直接用长跑快照会变成 flaky 断言
@@ -633,6 +663,9 @@ async function main() {
   Object.assign(WXA.WX_AD_UNIT_IDS, adIdsKeep);
 
   D().save.selectedStage = 'qinglan';
+  // WX-V17.9：新手期有免费护道，会进复活屏；这里要验的是「无广告位 → 直接结算」，
+  // 必须把局数推到新手期之外，否则测到的不是这条路径。
+  D().save.runsPlayed = 99;
   D().resetRun();
   s = P();
   check('重新开局', s.state === 'playing');
@@ -673,6 +706,62 @@ async function main() {
   s = P();
   check('合规页可返回山门', s.uiScreen === 'home', `uiScreen=${s.uiScreen}`);
   check('回看不重复落盘判定', D().save.noticeSeen === true);
+
+  console.log('\n== 20. 新手护道：前 3 局免费「道体未散」复活（WX-V17.9） ==');
+  // 前 3 局内死亡可免费复活一次，不涉广告、不看视频。
+  // 额度落盘，避免重启游戏反复刷；用满或超出新手期 → 回到广告复活/直接结算。
+  D().save.freeReviveUsed = 0;
+  D().save.runsPlayed = 0;
+  check('新档可免费复活', D().canFreeRevive() === true);
+  D().save.selectedStage = 'qinglan';
+  D().resetRun();
+  s = P();
+  check('新手护道：开局成功', s.state === 'playing', `state=${s.state}`);
+  D().player.invuln = 0;
+  D().damagePlayer(99999);
+  s = P();
+  check('新手期濒死进复活屏（不是直接结算）', s.state === 'revive', `state=${s.state}`);
+  stepMany(2); // 走一帧，让复活屏真正绘制出来（hotspot 是渲染帧产物，不是状态）
+  {
+    const ids = D().hotspotList().map((h) => h.id);
+    check('复活屏有免费复活按钮', ids.indexOf('reviveFree') >= 0, ids.join('|'));
+    check('占位 adunit → 复活屏无观影复活按钮', ids.indexOf('reviveAd') < 0, ids.join('|'));
+  }
+  D().handleAction('reviveFree');
+  s = P();
+  check('免费复活生效（满血继续战斗）', s.state === 'playing' && s.hp === s.maxHp, `state=${s.state} hp=${s.hp}`);
+  check('免费复活额度已消耗', s.freeReviveUsed === 1, `used=${s.freeReviveUsed}`);
+  {
+    const rawSave = storageMap.get('taiyi_wx_save_v2');
+    const obj = rawSave ? JSON.parse(rawSave) : null;
+    check('额度已落盘（重启不会刷满）', !!obj && obj.freeReviveUsed === 1, JSON.stringify(obj && obj.freeReviveUsed));
+  }
+  D().player.invuln = 0;
+  D().damagePlayer(99999);
+  s = P();
+  check('同一局不能复活第二次', s.state === 'ended', `state=${s.state}`);
+
+  // 额度用满 → 回到旧行为
+  D().save.freeReviveUsed = 3;
+  D().save.runsPlayed = 0;
+  check('额度用满后不可免费复活', D().canFreeRevive() === false);
+  D().resetRun();
+  s = P();
+  D().player.invuln = 0;
+  D().damagePlayer(99999);
+  s = P();
+  check('额度用满后濒死直接结算', s.state === 'ended', `state=${s.state}`);
+
+  // 非新手期 → 无免费护道
+  D().save.freeReviveUsed = 0;
+  D().save.runsPlayed = 99;
+  check('非新手期不可免费复活', D().canFreeRevive() === false);
+  D().resetRun();
+  s = P();
+  D().player.invuln = 0;
+  D().damagePlayer(99999);
+  s = P();
+  check('非新手期濒死直接结算', s.state === 'ended', `state=${s.state}`);
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);

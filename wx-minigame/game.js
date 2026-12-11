@@ -10,6 +10,7 @@
  * - 水墨随机地形 · 连斩播报 · 地面预警阵 · NaN 防火墙
  * - 合规三件套（WX-V17.8）：首启告知页 / 山门适龄提示入口（AGE_RATING 与后台一致）
  *   《健康游戏忠告》全文 + 隐私说明（不收集任何个人信息，仅本机缓存存档）
+ * - 新手护道（WX-V17.9）：前 3 局内死亡可免费「道体未散」复活一次，不涉广告
  */
 const wxAdapter = require('./wx-adapter');
 
@@ -47,6 +48,12 @@ const PRIVACY_NOTICE = [
   '位置、通讯录或相册。游戏进度仅保存在本机微信缓存，',
   '清除缓存或卸载即会丢失。当前版本不开放好友排行榜。',
 ];
+
+// ------- 新手护道：免费「道体未散」复活（WX-V17.9）-------
+// 前 3 局（isNewbieRun）内死亡可免费复活一次，不涉广告、不用看视频。
+// 用掉的次数落盘（freeReviveUsed），避免重启游戏又刷满；上限 3 次。
+// 用满或超出新手期后，回落到广告复活（无广告位则直接结算）。
+const FREE_REVIVE_MAX = 3;
 
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -228,6 +235,7 @@ function loadSave() {
     endlessBest: 0,
     runsPlayed: 0,
     noticeSeen: false,
+    freeReviveUsed: 0,
   };
   const parsed = wxAdapter.loadStorage(SAVE_KEY, null);
   if (!parsed || typeof parsed !== 'object') return fallback;
@@ -238,6 +246,7 @@ function loadSave() {
     bestScore: Math.max(0, Number(parsed.bestScore) || 0),
     runsPlayed: Math.max(0, Math.floor(Number(parsed.runsPlayed) || 0)),
     noticeSeen: Boolean(parsed.noticeSeen),
+    freeReviveUsed: clamp(Number(parsed.freeReviveUsed) || 0, 0, FREE_REVIVE_MAX),
     clearedStages: Array.isArray(parsed.clearedStages) ? parsed.clearedStages : [],
     selectedStage: STAGES.some((s) => s.id === parsed.selectedStage) ? parsed.selectedStage : 'qinglan',
     talents: {
@@ -269,6 +278,12 @@ function isStageUnlocked(stageIndex) {
 // 保证首局至少完成一次「摇签→受签入阵」，避免核心卖点在首局缺席
 function isNewbieRun() {
   return (save.runsPlayed || 0) < 3;
+}
+
+// 新手护道（WX-V17.9）：前 3 局内死亡可免费复活一次。
+// 额度落盘，重启不会刷满；用满后回落到广告复活或直接结算。
+function canFreeRevive() {
+  return isNewbieRun() && (save.freeReviveUsed || 0) < FREE_REVIVE_MAX;
 }
 
 function getCurrentStage() {
@@ -424,7 +439,7 @@ let lvGraceUntil = 0; // WX-V17.1：受牌后至此前不弹下一次翻牌
 let lastDivAcceptAt = 0;
 const DIV_MIN_GAP = 8;
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V17.8';
+const BUILD_LABEL = 'WX-V17.9';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -974,7 +989,8 @@ function damagePlayer(amt) {
   burst(player.x, player.y, '#ff8a72', 12);
   if (player.hp <= 0) {
     player.hp = 0;
-    if (!hasRevived && adReady('revive')) {
+    // 免费复活优先于广告：新手期不逼玩家看视频换一条命
+    if (!hasRevived && (canFreeRevive() || adReady('revive'))) {
       state = 'revive';
       syncBgmState();
       tone(240, 0.25, 'sawtooth', 0.05);
@@ -4005,6 +4021,8 @@ function drawChestModal() {
 function drawReviveModal() {
   drawOverlay(0.84);
   drawPanel(50, 240, W - 100, 400);
+  const free = canFreeRevive();
+  const ad = adReady('revive');
   ctx.fillStyle = 'rgba(235, 200, 120, 0.75)';
   ctx.font = '13px serif';
   ctx.textAlign = 'center';
@@ -4012,15 +4030,23 @@ function drawReviveModal() {
   ctx.fillText('道体垂危 · 一线生机', W / 2, 320);
   ctx.fillStyle = '#f3ead6';
   ctx.font = 'bold 30px serif';
-  ctx.fillText('是否逆天续命？', W / 2, 350);
+  ctx.fillText(free ? '新手护道 · 可再战一次' : '是否逆天续命？', W / 2, 350);
   drawBaguaGlyph(W / 2, 560, 54, 0.18);
   ctx.fillStyle = '#b8c4c0';
   ctx.font = '14px serif';
-  ctx.fillText('每局可借玄门秘卷满血复生一次，并震退周围妖邪', W / 2, 388, 440);
-  uiBtn('reviveAd', 100, 430, 340, 60, '观影复活 · 满血再战', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 22, radius: 14 });
-  uiBtn('reviveSkip', 150, 494, 240, 50, '直接结算', { size: 18 });
-  // 宽幅兜底热区（先注册，精确按钮优先）——真机观影复活细按误差容错
-  hotspots.push({ id: 'reviveAd', x: 80, y: 415 + uiShiftY, w: W - 160, h: 92 });
+  ctx.fillText(
+    free ? '前 3 局新手护道：免观影复活一次，满血再战' : '每局可借玄门秘卷满血复生一次，并震退周围妖邪',
+    W / 2, 388, 440);
+  // 三个槽位位置恒定，不随可用性漂移（点击坐标不能脱靶）
+  if (free) {
+    uiBtn('reviveFree', 100, 420, 340, 58, '道体未散 · 满血再战', { bg: '#2f6b57', fg: '#fff7e2', border: '#7fd3ab', size: 21, radius: 14 });
+  }
+  if (ad) {
+    uiBtn('reviveAd', 100, 490, 340, 58, '观影复活 · 满血再战', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 21, radius: 14 });
+    // 宽幅兜底热区（先注册，精确按钮优先）——真机观影复活细按误差容错
+    hotspots.push({ id: 'reviveAd', x: 80, y: 485 + uiShiftY, w: W - 160, h: 68 });
+  }
+  uiBtn('reviveSkip', 150, 562, 240, 48, '直接结算', { size: 18 });
 }
 
 function drawPauseModal() {
@@ -4216,7 +4242,8 @@ function handleAction(id) {
       if (id === 'chestClose') closeChest();
       break;
     case 'revive':
-      if (id === 'reviveAd') requestRevive();
+      if (id === 'reviveFree') useFreeRevive();
+      else if (id === 'reviveAd') requestRevive();
       else if (id === 'reviveSkip') finishGame(false);
       break;
     case 'paused':
@@ -4240,7 +4267,7 @@ function handleAction(id) {
   }
 }
 
-function applyRevive() {
+function applyRevive(banner) {
   hasRevived = true;
   player.hp = player.maxHp;
   player.invuln = 1.4;
@@ -4257,7 +4284,7 @@ function applyRevive() {
     particles.push({ x: player.x, y: player.y, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240, life: 0.7, color: '#ffe9b0', size: 3.4 });
   }
   shake = 9;
-  comboBannerText = '玄门秘卷 · 道体重生！';
+  comboBannerText = banner || '玄门秘卷 · 道体重生！';
   comboBannerTimer = 1.9;
   state = 'playing';
   syncBgmState();
@@ -4277,6 +4304,14 @@ function requestRevive() {
     if (ok) applyRevive();
     else noticeAdNotRewarded();
   });
+}
+
+// 新手护道：消耗一次免费复活额度并满血复生（不涉广告、不看视频）
+function useFreeRevive() {
+  if (!canFreeRevive()) { finishGame(false); return; }
+  save.freeReviveUsed = (save.freeReviveUsed || 0) + 1;
+  persistSave();
+  applyRevive('道体未散 · 新手护道');
 }
 
 function requestDivinationReroll() {
@@ -4697,6 +4732,8 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     warnings: warnings.length,
     hasRevived,
     doubleClaimed,
+    freeReviveUsed: save.freeReviveUsed || 0,
+    canFreeRevive: canFreeRevive(),
     evos: { thunder: player.evoThunder, sword: player.evoSword, fire: player.evoFire },
     upgrades: { count: player.count, lightning: player.lightning, fireRain: player.fireRain, bagua: player.bagua, paper: player.paper, blade: player.blade },
     camera: { x: Math.round(camX.v), y: Math.round(camY.v) },
@@ -4754,6 +4791,9 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     get adFailText() { return AD_FAIL_TEXT; },
     // WX-V17.7：广告位是否已配置真实 adunit（占位值时三个入口全部隐藏）
     adReady,
+    // WX-V17.9：新手护道免费复活额度与可用性
+    get freeReviveUsed() { return save.freeReviveUsed || 0; },
+    canFreeRevive: () => canFreeRevive(),
     // WX-V17.8：合规文案，供 smoke 逐字校对（忠告一个字都不能改）
     get ageRating() { return AGE_RATING; },
     legalText: () => ({

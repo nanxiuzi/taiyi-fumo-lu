@@ -134,6 +134,59 @@
       }
     }, 250);
   }
+  // 开发辅助：#revivetest 强制进入「濒死复活」屏并打印热区（仅预览壳，不入包）
+  // 用法：?t=N#revivetest     正常路径（新手期 → 免费复活钮）
+  //       ?t=N#revivetest-nofree  非新手期（runsPlayed=99）→ 只剩结算钮
+  if (location.hash.includes('revivetest')) {
+    let step = 0;
+    const t = setInterval(() => {
+      const P = window.__OHMYGAME_PLAYTEST__;
+      if (!P || !P.debug || !P.debug.damagePlayer) return;
+      const d = P.debug;
+      const s = P.snapshot();
+      if (step === 0 && s.uiScreen === 'legal') {
+        step = 1;
+        d.handleAction('legalBack'); // 首启合规页 → 山门
+      } else if (step === 1 && s.uiScreen === 'home') {
+        step = 2;
+        if (location.hash.includes('nofree')) {
+          d.save.runsPlayed = 99;
+          d.save.freeReviveUsed = 3;
+        }
+        d.save.noticeSeen = true;
+        d.handleAction('start');
+        console.log(`REVIVETEST 开局 stage=${P.snapshot().stage} runs=${d.save.runsPlayed} freeActive=${d.save.freeReviveUsed}`);
+      } else if (step === 2 && s.state === 'playing') {
+        step = 3;
+        d.player.invuln = 0;
+        d.damagePlayer(99999);
+        const s2 = P.snapshot();
+        console.log(`REVIVETEST 强杀 → state=${s2.state} hp=${s2.hp} canFree=${s2.canFreeRevive} used=${s2.freeReviveUsed}`);
+      } else if (step === 3 && s.state !== 'playing') {
+        // 等真正画出复活屏那一帧（preview rAF 被节流，hotspot 是渲染产物）
+        const list = d.hotspotList();
+        if (!list.some((h) => h.id.indexOf('revive') === 0)) return;
+        step = 4;
+        console.log(`REVIVETEST HITS state=${s.state} n=${list.length} ` +
+          list.map((h) => `${h.id}@${Math.round(h.x)},${Math.round(h.y)},${Math.round(h.w)}x${Math.round(h.h)}`).join(' | '));
+        // 定点取色：确认每个按钮中心真的画出了内容（不是空白面板）
+        const cv = document.querySelector('canvas');
+        const g2 = cv.getContext('2d');
+        const S = cv.width / 540;
+        const MDY = (Math.round((cv.height / S) ) - 860) / 2;
+        const px = (lx, ly) => {
+          const d2 = g2.getImageData(Math.round(lx * S), Math.round((ly + MDY) * S), 1, 1).data;
+          return `#${[d2[0], d2[1], d2[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+        };
+        const rows = [['标题', 270, 350], ['说明', 270, 388],
+          ['免费钮', 270, 449], ['免费钮左', 120, 449],
+          ['观影钮', 270, 519], ['结算钮', 270, 586], ['结算钮左', 160, 586],
+          ['面板上边', 270, 245], ['面板下边', 270, 635], ['面板外', 20, 500]];
+        console.log('REVIVETEST PX ' + rows.map((r) => `${r[0]}=${px(r[1], r[2])}`).join(' '));
+        clearInterval(t);
+      }
+    }, 250);
+  }
   // 像素探针：#probe 对关键逻辑坐标采样颜色（等比缩放：逻辑→设备 = x*scale*dpr, y*scale*dpr，scale=sw/540）
   if (location.hash.includes('probe')) {
     // 弹窗居中偏移：与游戏内 MODAL_DY=(effH-860)/2 同公式（等比缩放，effH=round(sh/scale)）
