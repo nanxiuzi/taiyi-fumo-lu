@@ -187,6 +187,79 @@
       }
     }, 250);
   }
+  // 开发辅助：#ranktest 进战功阁，打印热区 + 定点取色 + 点分享钮看反馈（仅预览壳，不入包）
+  // 用法：?t=N#ranktest
+  if (location.hash.includes('ranktest')) {
+    let step = 0;
+    const t = setInterval(() => {
+      const P = window.__OHMYGAME_PLAYTEST__;
+      if (!P || !P.debug || !P.debug.handleAction) return;
+      const d = P.debug;
+      const s = P.snapshot();
+      const hsl = () => d.hotspotList();
+      if (step === 0 && s.uiScreen === 'legal') {
+        step = 1;
+        d.handleAction('legalBack');
+      } else if (step === 1 && s.uiScreen === 'home') {
+        // 等山门按钮真正画出来（hotspot 是渲染帧产物）
+        if (!hsl().some((h) => h.id === 'openRank')) return;
+        step = 2;
+        d.save.bestScore = 4200;
+        d.save.merit = 8800;
+        d.save.endlessBest = 12;
+        d.handleAction('openRank');
+      } else if (step === 2 && s.uiScreen === 'rank') {
+        const list = hsl();
+        if (!list.some((h) => h.id === 'shareMerit')) return;
+        step = 3;
+        console.log(`RANKTEST HITS n=${list.length} ` +
+          list.map((h) => `${h.id}@${Math.round(h.x)},${Math.round(h.y)},${Math.round(h.w)}x${Math.round(h.h)}`).join(' | '));
+        // 战功阁与合规页同属 uiScreen（state='start'），走的是同一套 MODAL_DY 居中偏移
+        const cv = document.querySelector('canvas');
+        const g2 = cv.getContext('2d');
+        const S = cv.width / 540;
+        const MDY_R = (Math.round((cv.height / S)) - 860) / 2;
+        const px = (lx, ly) => {
+          const d2 = g2.getImageData(Math.round(lx * S), Math.round((ly + MDY_R) * S), 1, 1).data;
+          return `#${[d2[0], d2[1], d2[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+        };
+        const rows = [['标题战功阁', 270, 214], ['本机战绩行', 270, 180],
+          ['分享钮心', 270, 591], ['分享钮左缘内', 130, 591], ['分享钮外', 60, 591],
+          ['说明行', 270, 542], ['战绩行1', 200, 306], ['战绩行4', 200, 498],
+          ['面板上边', 270, 134], ['面板下边', 270, 686], ['面板外', 20, 500]];
+        console.log('RANKTEST PX ' + rows.map((r) => `${r[0]}=${px(r[1], r[2])}`).join(' '));
+        // 逐行扫「说明行」文字带（决策 37：单点取色会被字间空隙骗，要扫整行）
+        const scanRow = (ly) => {
+          let lit = 0, minX = 999, maxX = -1;
+          for (let lx = 45; lx <= 495; lx += 1) {
+            const d3 = g2.getImageData(Math.round(lx * S), Math.round((ly + MDY_R) * S), 1, 1).data;
+            const lum = d3[0] * 0.299 + d3[1] * 0.587 + d3[2] * 0.114;
+            if (lum > 70) { lit += 1; if (lx < minX) minX = lx; if (lx > maxX) maxX = lx; }
+          }
+          return `lit=${lit} span=${minX}..${maxX}`;
+        };
+        console.log('RANKTEST SCAN 说明行542 ' + scanRow(542) + ' | 标题214 ' + scanRow(214) + ' | 空行560 ' + scanRow(560));
+        d.shareMeritCard();
+        const s2 = P.snapshot();
+        console.log(`RANKTEST SHARE notice="${s2.rankNotice}"`);
+        setTimeout(() => {
+          const list2 = hsl();
+          console.log(`RANKTEST HITS2 n=${list2.length} ` +
+            list2.map((h) => `${h.id}@${Math.round(h.x)},${Math.round(h.y)},${Math.round(h.w)}x${Math.round(h.h)}`).join(' | '));
+          // 分享反馈行是否真的画出来（决策 37：先拿基准再判断）
+          const s3 = P.snapshot();
+          let lit = 0;
+          for (let lx = 100; lx <= 440; lx += 2) {
+            const d3 = g2.getImageData(Math.round(lx * S), Math.round((648 + MDY_R) * S), 1, 1).data;
+            const lum = (d3[0] * 0.299 + d3[1] * 0.587 + d3[2] * 0.114);
+            if (lum > 80) lit += 1;
+          }
+          console.log(`RANKTEST NOTICE timer=${s3.rankNotice ? 'up' : 'down'} litPixels=${lit} text="${s3.rankNotice}"`);
+          clearInterval(t);
+        }, 1500);
+      }
+    }, 250);
+  }
   // 像素探针：#probe 对关键逻辑坐标采样颜色（等比缩放：逻辑→设备 = x*scale*dpr, y*scale*dpr，scale=sw/540）
   if (location.hash.includes('probe')) {
     // 弹窗居中偏移：与游戏内 MODAL_DY=(effH-860)/2 同公式（等比缩放，effH=round(sh/scale)）

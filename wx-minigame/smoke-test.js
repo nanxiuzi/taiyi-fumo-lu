@@ -19,6 +19,8 @@ let adEnded = true;
 // WX-V17.5：分享卡可观测面
 const shareHandlers = { appMessage: null, timeline: null };
 let launchQuery = {};
+// WX-V18.0：记录主动分享调用（战功阁「分享战功」按钮）
+let shareCalls = [];
 
 function mkTouch(x, y, id = 0) {
   return { clientX: x, clientY: y, identifier: id };
@@ -93,6 +95,7 @@ function makeWxStub(canvasStub) {
     setUserCloudStorage() {},
     // WX-V17.5：分享 API 桩，供分享卡配置断言
     showShareMenu() {},
+    shareAppMessage: (obj) => { shareCalls.push(obj); },
     onShareAppMessage(fn) { shareHandlers.appMessage = fn; },
     onShareTimeline(fn) { shareHandlers.timeline = fn; },
     getLaunchOptionsSync: () => ({ query: launchQuery }),
@@ -484,7 +487,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V17.9' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V18.0' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log('\n== 13. WX-V17.2 顶部安全区与底部技能栏 ==');
   // 用干净的局查底栏：长跑后玩家可能已捡到法门，直接用长跑快照会变成 flaky 断言
@@ -762,6 +765,56 @@ async function main() {
   D().damagePlayer(99999);
   s = P();
   check('非新手期濒死直接结算', s.state === 'ended', `state=${s.state}`);
+
+  console.log('\n== 21. 战功阁：本机战绩 + 分享战功（WX-V18.0） ==');
+  // 好友榜（开放数据域 + scope.WxFriendInteraction）技术上可做，但要求好友也玩过
+  // 并上报过分数，新上线期榜单必然空白；且会让「承诺未处理任何用户任何信息」
+  // 的隐私简化路径作废。本版不接，把社交需求用分享承接 —— 战绩是现成的，
+  // 分享带 query 能归因，还能直接拉人。
+  D().save.bestScore = 4200;
+  D().returnToStart();
+  stepMany(2);
+  s = P();
+  check('回到山门', s.uiScreen === 'home' && s.state === 'start', `ui=${s.uiScreen}`);
+  tapL(387, 635); // openRank (278,610,218x50) 心
+  stepMany(2);
+  s = P();
+  check('进入战功阁', s.uiScreen === 'rank', `uiScreen=${s.uiScreen}`);
+  {
+    const hs = D().hotspotList().map((h) => h.id);
+    check('战功阁有分享战功按钮', hs.indexOf('shareMerit') >= 0, hs.join('|'));
+    check('战功阁保留返回山门', hs.indexOf('rankBack') >= 0, hs.join('|'));
+  }
+  // 分享卡：标题随战绩变、带分享图、带归因 query
+  {
+    const card = D().meritShare();
+    check('分享战功标题带战绩', card.title.indexOf('4200') >= 0, card.title);
+    check('分享战功带分享图', card.imageUrl === 'assets/share_card.jpg', card.imageUrl);
+    check('分享战功带归因 query', /from=\w+&stage=\w+/.test(card.query), card.query);
+  }
+  // 点按钮 → 真的调 wx.shareAppMessage
+  shareCalls = [];
+  tapL(270, 591); // shareMerit (120,566,300x50) 心
+  stepMany(1);
+  check('点分享战功唤起微信分享', shareCalls.length === 1, `calls=${shareCalls.length}`);
+  {
+    const got = shareCalls[0] || {};
+    check('唤起分享带标题/图/query',
+      typeof got.title === 'string' && got.imageUrl === 'assets/share_card.jpg' && /from=/.test(got.query || ''),
+      JSON.stringify(got));
+    check('分享标题是邀人语气而非纯战绩', /同阵|同道/.test(got.title || ''), got.title);
+  }
+  s = P();
+  check('分享后给玩家反馈', s.rankNotice.indexOf('已唤起分享') >= 0, `notice=${s.rankNotice}`);
+  // 空战绩时不吹牛
+  D().save.bestScore = 0;
+  {
+    const card = D().meritShare();
+    check('零战绩时分享标题不写数字', card.title.indexOf('0 功德') < 0, card.title);
+  }
+  tapL(270, 732); // rankBack
+  s = P();
+  check('战功阁可返回山门', s.uiScreen === 'home', `uiScreen=${s.uiScreen}`);
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);

@@ -426,6 +426,14 @@ let comboTimer = 0;
 let lastComboMilestone = 0;
 let comboBannerTimer = 0;
 let comboBannerText = '';
+// 战功阁分享反馈（WX-V18.0）：山门页不画连斩播报（drawHintAndBanner 只在开局后绘制），
+// 所以战功阁自己的「已唤起分享」提示要单独存一份，不能借 comboBanner。
+let rankNoticeText = '';
+let rankNoticeAt = 0;   // 写入时刻（uiClock 秒）
+const RANK_NOTICE_DUR = 2.6;
+function rankNoticeLive() {
+  return rankNoticeText && uiClock - rankNoticeAt < RANK_NOTICE_DUR;
+}
 let comboBannerY = HUD_TOP + 92 + 56; // WX-V17.5：播报实际绘制 y，供快照/像素探针校对
 let hintTimer = 7;
 let tubeShakeT = 0;
@@ -439,7 +447,7 @@ let lvGraceUntil = 0; // WX-V17.1：受牌后至此前不弹下一次翻牌
 let lastDivAcceptAt = 0;
 const DIV_MIN_GAP = 8;
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V17.9';
+const BUILD_LABEL = 'WX-V18.0';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -3347,7 +3355,7 @@ function drawStartHome() {
   const btnA = easeOut(btnP);
   uiBtn('start', 120, 512, 300, 62, '拔剑入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 24, radius: 14, alpha: btnA });
   uiBtn('openCultivate', 44, 610, 218, 50, '功德修炼', { size: 16, alpha: btnA });
-  uiBtn('openRank', 278, 610, 218, 50, '天机阁', { size: 16, alpha: btnA });
+  uiBtn('openRank', 278, 610, 218, 50, '战功阁', { size: 16, alpha: btnA });
   ctx.restore();
 
   // 适龄提示入口（WX-V17.8）：官方标识由微信在启动页展示，这里是游戏内
@@ -3448,7 +3456,7 @@ function drawRank() {
   ctx.fillText('玄门封神 · 本机战绩', W / 2, 180);
   ctx.fillStyle = '#f3ead6';
   ctx.font = 'bold 30px serif';
-  ctx.fillText('天机阁', W / 2, 220);
+  ctx.fillText('战功阁', W / 2, 220);
 
   const rows = [
     ['单局最高功德', pad4(save.bestScore)],
@@ -3471,10 +3479,32 @@ function drawRank() {
     ctx.textAlign = 'right';
     ctx.fillText(row[1], W - 92, y + 26);
   });
+  // WX-V18.0：这里原来是「微信好友榜将在后续版本随开放数据域开放」——一个说明
+  // 未来的死文案，玩家点进来只看得到自己的数字，等于空壳。
+  // 好友榜确认可做（开放数据域 + scope.WxFriendInteraction），但要求好友也玩过
+  // 并上报过分数，新上线期榜单必然空白；且会把「承诺未处理任何用户任何信息」
+  // 的隐私简化路径整个作废。故本版不接，把社交需求先用分享承接：
+  // 战绩是现成的，分享带 query 能归因，还能直接拉人。
+  // rows 循环最后把 textAlign 留成了 'right'，这行居中文字若不重置会整体偏左
+  // （旧版就带这个 bug：文字右端顶在 W/2、左边空出一大截，像素扫描才看出来）
+  ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#7a8a86';
   ctx.font = '12px serif';
-  ctx.fillText('微信好友榜将在后续版本随开放数据域开放', W / 2, 552);
+  ctx.fillText('好友榜需好友同玩后开放 · 先把战功分享出去', W / 2, 546, W - 160);
+  uiBtn('shareMerit', 120, 566, 300, 50, '分享战功 · 邀好友同阵', { size: 17, bg: '#2f6b57', fg: '#fff7e2', border: '#7fd3ab', radius: 12 });
+  // 分享反馈：山门页不画连斩播报，这里自绘一行
+  if (rankNoticeLive()) {
+    ctx.save();
+    // 末 0.6 秒淡出
+    ctx.globalAlpha = clamp((RANK_NOTICE_DUR - (uiClock - rankNoticeAt)) / 0.6, 0, 1);
+    ctx.fillStyle = '#ebc878';
+    ctx.font = '13px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(rankNoticeText, W / 2, 648, W - 120);
+    ctx.restore();
+  }
   uiBtn('rankBack', 170, 706, 200, 52, '返回山门', { size: 19 });
 }
 
@@ -4206,6 +4236,7 @@ function handleAction(id) {
         tone(520, 0.05, 'sine', 0.03);
       } else if (id === 'openRank') {
         uiScreen = 'rank';
+        rankNoticeText = '';
         tone(520, 0.05, 'sine', 0.03);
       } else if (id === 'openLegal') {
         uiScreen = 'legal';
@@ -4216,6 +4247,7 @@ function handleAction(id) {
       else if (id === 'cultBack') uiScreen = 'home';
     } else if (uiScreen === 'rank') {
       if (id === 'rankBack') uiScreen = 'home';
+      else if (id === 'shareMerit') shareMeritCard();
     } else if (uiScreen === 'legal') {
       // 首启告知与山门回看共用同一颗按钮：点一下即记入存档，之后不再拦首屏
       if (id === 'legalBack') {
@@ -4687,6 +4719,29 @@ function shareCard() {
   return { title: shareTitle(), imageUrl: SHARE_IMAGE, query: shareQuery() };
 }
 
+// 战功阁「分享战功」（WX-V18.0）：与右上角「···」走同一张卡，标题换成邀人语气。
+// 小游戏冷启动几乎全靠分享，一个明显的按钮比让玩家自己找「···」转化率高得多。
+function meritShareTitle() {
+  const best = Math.max(save.bestScore || 0, 0);
+  if (best > 0) return `${SHARE_TITLE_BASE} · 我单局 ${best} 功德，来同阵`;
+  return `${SHARE_TITLE_BASE} · 组个同道一起伏魔`;
+}
+
+function shareMeritCard() {
+  let ok = false;
+  try {
+    if (typeof wx.shareAppMessage === 'function') {
+      wx.shareAppMessage({ title: meritShareTitle(), imageUrl: SHARE_IMAGE, query: shareQuery() });
+      ok = true;
+    }
+  } catch (_) {
+    ok = false;
+  }
+  rankNoticeText = ok ? '已唤起分享 · 好友点开即入同阵' : '当前环境不支持分享，请用右上角「···」';
+  rankNoticeAt = uiClock;
+  if (ok) tone(660, 0.07, 'sine', 0.04);
+}
+
 if (typeof wx.showShareMenu === 'function') {
   try { wx.showShareMenu({ withShareTicket: false, menus: ['shareAppMessage', 'shareTimeline'] }); } catch (_) {}
 }
@@ -4734,6 +4789,7 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     doubleClaimed,
     freeReviveUsed: save.freeReviveUsed || 0,
     canFreeRevive: canFreeRevive(),
+    rankNotice: rankNoticeLive() ? rankNoticeText : '',
     evos: { thunder: player.evoThunder, sword: player.evoSword, fire: player.evoFire },
     upgrades: { count: player.count, lightning: player.lightning, fireRain: player.fireRain, bagua: player.bagua, paper: player.paper, blade: player.blade },
     camera: { x: Math.round(camX.v), y: Math.round(camY.v) },
@@ -4794,6 +4850,9 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     // WX-V17.9：新手护道免费复活额度与可用性
     get freeReviveUsed() { return save.freeReviveUsed || 0; },
     canFreeRevive: () => canFreeRevive(),
+    // WX-V18.0：战功阁分享（smoke 校对标题与提示，不真发）
+    meritShare: () => ({ title: meritShareTitle(), imageUrl: SHARE_IMAGE, query: shareQuery() }),
+    shareMeritCard,
     // WX-V17.8：合规文案，供 smoke 逐字校对（忠告一个字都不能改）
     get ageRating() { return AGE_RATING; },
     legalText: () => ({
