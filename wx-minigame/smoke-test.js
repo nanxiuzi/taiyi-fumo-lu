@@ -169,6 +169,8 @@ async function main() {
   const handle = loadGame(wxStub);
   const P = () => globalThis.__OHMYGAME_PLAYTEST__.snapshot();
   const D = () => globalThis.__OHMYGAME_PLAYTEST__.debug;
+  // 适配器模块单例：提前取，供 §7 与 §16/18 共同驱动广告位 id
+  const WXA = require('./wx-adapter.js');
 
   const stepMany = (n, ms = 16.7) => { for (let i = 0; i < n; i++) handle.step(ms); };
   // 视口换算：等比缩放（WX-V9 起）：宽对齐 540，逻辑高 = sh/scale；
@@ -332,6 +334,14 @@ async function main() {
   check('收下赐福回到战斗', s.state === 'playing');
 
   console.log('\n== 7. 濒死 → 复活 → 再濒死 → 结算 → 双倍功德 ==');
+  // WX-V17.7：占位 adunit 时三个广告入口整体隐藏，所以本段先把 adunit 换成
+  // “已配置”的样子，保住复活/双倍链路的覆盖；隐藏行为另由 §18 验。
+  const adIdsBackup = Object.assign({}, WXA.WX_AD_UNIT_IDS);
+  Object.assign(WXA.WX_AD_UNIT_IDS, {
+    revive: 'adunit-real-revive',
+    divination: 'adunit-real-divination',
+    double: 'adunit-real-double',
+  });
   D().player.invuln = 0;
   D().damagePlayer(99999);
   s = P();
@@ -358,6 +368,7 @@ async function main() {
   s = P();
   check('双倍功德入账', s.meritPool === meritBefore + earned, `pool=${s.meritPool} before=${meritBefore} earned=${earned}`);
   check('双倍按钮已核销', s.doubleClaimed === true);
+  Object.assign(WXA.WX_AD_UNIT_IDS, adIdsBackup); // 还原占位 id，供 §18 验隐藏
 
   console.log('\n== 8. 无尽试炼 ==');
   tapL(270, 731); // 返回山门（双倍已领 → 无双倍按钮布局）
@@ -417,7 +428,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V17.6' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V17.7' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log('\n== 13. WX-V17.2 顶部安全区与底部技能栏 ==');
   // 用干净的局查底栏：长跑后玩家可能已捡到法门，直接用长跑快照会变成 flaky 断言
@@ -495,7 +506,6 @@ async function main() {
   console.log('\n== 16. WX-V17.5 广告位真发奖 ==');
   // 回归：旧版 showRewardedAd 在 show→load 全链失败后 resolve(passthrough())
   // 而 passthrough 返回 rewarded:true —— 广告没放出来却发奖，纯收益漏洞。
-  const WXA = require('./wx-adapter.js');
   check('广告位键名与调用点一致',
     ['revive', 'divination', 'double'].every((k) => k in WXA.WX_AD_UNIT_IDS),
     Object.keys(WXA.WX_AD_UNIT_IDS).join(','));
@@ -517,6 +527,7 @@ async function main() {
   // 正式版但用户中途关掉视频 → 不发奖
   envVersion = 'release';
   const realId = WXA.WX_AD_UNIT_IDS.revive;
+  const adBaseRevive = adCreates.length; // WX-V17.7：§7 已建过实例，本段只数自己窗口内的
   WXA.WX_AD_UNIT_IDS.revive = 'adunit-real-test';
   adEnded = false;
   const halfRes = await WXA.showRewardedAd('revive');
@@ -529,7 +540,7 @@ async function main() {
   // 三个不同的 adunit，createRewardedVideoAd 返回的仍是第一个创建的实例，
   // 广告数据也只统计到那一个位上，收益静默记错。三点必需：
   // ① 创建时带 multiton；② 同一 slot 复用实例（不重建）；③ 各 slot 各有实例。
-  check('多例模式：同一广告位复用实例', adCreates.length === 1, `creates=${adCreates.length}`);
+  check('多例模式：同一广告位复用实例', adCreates.length - adBaseRevive === 1, `creates=${adCreates.length - adBaseRevive}`);
   check('多例模式：创建带 multiton 标记',
     adCreates.every((c) => c.multiton === true), JSON.stringify(adCreates));
   const keepIds = Object.assign({}, WXA.WX_AD_UNIT_IDS);
@@ -578,6 +589,43 @@ async function main() {
   const st = fs.statSync(imgAbs);
   check('分享图体量合理（<200KB）', st.size > 1024 && st.size < 200 * 1024, `${Math.round(st.size / 1024)}KB`);
 
+  console.log('\n== 18. WX-V17.7 未开通广告位时隐藏三个入口 ==');
+  // 流量主要 UV>500 才能开通，开通前 adunit 都是占位值。此时若照旧显示入口，
+  // 玩家点下去既无视频也无奖励 = 死按钮，比“根本没这个功能”更糟，也是审核扣分项。
+  check('占位 adunit → 复活位未就绪', D().adReady('revive') === false);
+  check('占位 adunit → 再摇位未就绪', D().adReady('divination') === false);
+  check('占位 adunit → 双倍位未就绪', D().adReady('double') === false);
+  // 换成真实 id 后必须立刻变成就绪（以后开通流量主只改 id，不改代码）
+  const adIdsKeep = Object.assign({}, WXA.WX_AD_UNIT_IDS);
+  Object.assign(WXA.WX_AD_UNIT_IDS, {
+    revive: 'adunit-live-revive',
+    divination: 'adunit-live-divination',
+    double: 'adunit-live-double',
+  });
+  check('配好真实 adunit → 三个位置全部就绪',
+    D().adReady('revive') && D().adReady('divination') && D().adReady('double'));
+  Object.assign(WXA.WX_AD_UNIT_IDS, adIdsKeep);
+
+  D().save.selectedStage = 'qinglan';
+  D().resetRun();
+  s = P();
+  check('重新开局', s.state === 'playing');
+  D().player.invuln = 0;
+  D().damagePlayer(99999);
+  s = P();
+  check('无广告位时濒死直接结算（不进复活屏）', s.state === 'ended', `state=${s.state}`);
+  const endHs = D().hotspotList().map((h) => h.id);
+  check('结算屏无双倍按钮', endHs.indexOf('double') < 0, endHs.join(','));
+
+  // 翻牌弹窗不再有“观影再推演”按钮
+  D().resetRun();
+  D().clearDivGate();
+  D().gainExp(9999);
+  stepMany(2);
+  s = P();
+  const lvHs = D().hotspotList().map((h) => h.id);
+  check('翻牌弹窗无再摇按钮', lvHs.indexOf('refresh') < 0, `state=${s.state} hs=${lvHs.join(',')}`);
+  check('翻牌弹窗受牌按钮仍在', lvHs.indexOf('accept') >= 0 || lvHs.indexOf('tube') >= 0, lvHs.join(','));
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);
 }

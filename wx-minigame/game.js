@@ -6,6 +6,7 @@
  * - 四关解锁（青岚山 / 乱葬义庄 / 无尽试炼 / 兰若寺）+ Boss 妖术 + 无尽妖潮
  * - 八卦灵签（摇签仪式 · 上上签双倍 · 超武觉醒）+ 精英玄门宝匣
  * - 功德修炼四系永久天赋 + 三大激励视频位（再摇一签 / 满血复活 / 双倍功德）
+ *   广告位未配置真实 adunit 时三个入口整体隐藏（adReady），开通流量主后自动出现
  * - 水墨随机地形 · 连斩播报 · 地面预警阵 · NaN 防火墙
  */
 const wxAdapter = require('./wx-adapter');
@@ -389,7 +390,7 @@ let lvGraceUntil = 0; // WX-V17.1：受牌后至此前不弹下一次翻牌
 let lastDivAcceptAt = 0;
 const DIV_MIN_GAP = 8;
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V17.6';
+const BUILD_LABEL = 'WX-V17.7';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -939,7 +940,7 @@ function damagePlayer(amt) {
   burst(player.x, player.y, '#ff8a72', 12);
   if (player.hp <= 0) {
     player.hp = 0;
-    if (!hasRevived) {
+    if (!hasRevived && adReady('revive')) {
       state = 'revive';
       syncBgmState();
       tone(240, 0.25, 'sawtooth', 0.05);
@@ -2566,6 +2567,15 @@ function showRewardedAd(slot) {
   return wxAdapter.showRewardedAd(slot).then((res) => Boolean(res && res.rewarded));
 }
 
+// WX-V17.7：广告位就绪判定 —— 占位 adunit（或空值）视为未开通。
+// 流量主要 UV>500 才能开通，开通前三个广告位都是占位值：此时若照旧显示入口，
+// 玩家点下去既没视频也没奖励，是个死按钮（比没这个功能更糟，也是审核扣分项）。
+// 换真实 adunit 的那一刻三个入口自动出现，不需要再改代码。
+function adReady(slot) {
+  const ids = (wxAdapter && wxAdapter.WX_AD_UNIT_IDS) || {};
+  return !wxAdapter.isPlaceholderAdUnit(ids[slot]);
+}
+
 // =========================================================
 // 8. 立即模式 UI 框架（热点注册 + 国风控件）
 // =========================================================
@@ -3757,6 +3767,8 @@ function drawLevelupModal() {
   }
 
   if (haveDiv && flipBase >= 1) {
+    // 受牌钮位置固定，不随广告位开关浮动：位置一变，硬编码点击坐标就会脱靶
+    // （屏幕底部空出的 54px 是面板内边，观感上可接受）
     uiBtn('accept', 150, 704, 240, 52, '受牌入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 21, radius: 14 });
   }
   // WX-V17：翻牌完成后兑现“预约受牌”（用户提前点了受牌，但没选牌则默认中牌）
@@ -3765,11 +3777,14 @@ function drawLevelupModal() {
     acceptPickedCard();
     return;
   }
-  uiBtn('refresh', 150, 764, 240, 44, levelupRefreshed ? '本次进阶已再推演灵牌' : '观影再推演一次（秘卷）', {
-    size: 15,
-    disabled: levelupRefreshed || tubeShakeT > 0,
-    bg: '#233036',
-  });
+  // WX-V17.7：广告入口未就绪时不画“再摇”按钮（否则是死按钮）
+  if (adReady('divination')) {
+    uiBtn('refresh', 150, 764, 240, 44, levelupRefreshed ? '本次进阶已再推演灵牌' : '观影再推演一次（秘卷）', {
+      size: 15,
+      disabled: levelupRefreshed || tubeShakeT > 0,
+      bg: '#233036',
+    });
+  }
 }
 
 function drawChestModal() {
@@ -3913,7 +3928,7 @@ function drawResultModal() {
   ctx.font = '14px serif';
   ctx.fillText(`时长 ${rv.timeText} · 功德总池 ${pad4(save.merit)}`, W / 2, 436);
 
-  if (!doubleClaimed && lastRunEarned > 0) {
+  if (!doubleClaimed && lastRunEarned > 0 && adReady('double')) {
     uiBtn('double', 85, 470, 370, 56, `观影领取双倍功德 (+${lastRunEarned})`, {
       bg: '#c98f32',
       fg: '#1c1206',
@@ -4570,6 +4585,8 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     showBanner: showComboBanner,
     // WX-V17.5：未发奖提示文案，供测试校对
     get adFailText() { return AD_FAIL_TEXT; },
+    // WX-V17.7：广告位是否已配置真实 adunit（占位值时三个入口全部隐藏）
+    adReady,
     // WX-V17.5：测试专用——清除翻牌门槛，否则受牌后的 DIV_MIN_GAP 会把后续 gainExp 全拦下
     clearDivGate: () => { lastDivAcceptAt = -999; lvGraceUntil = 0; },
     damagePlayer,
