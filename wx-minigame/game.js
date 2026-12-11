@@ -8,6 +8,8 @@
  * - 功德修炼四系永久天赋 + 三大激励视频位（再摇一签 / 满血复活 / 双倍功德）
  *   广告位未配置真实 adunit 时三个入口整体隐藏（adReady），开通流量主后自动出现
  * - 水墨随机地形 · 连斩播报 · 地面预警阵 · NaN 防火墙
+ * - 合规三件套（WX-V17.8）：首启告知页 / 山门适龄提示入口（AGE_RATING 与后台一致）
+ *   《健康游戏忠告》全文 + 隐私说明（不收集任何个人信息，仅本机缓存存档）
  */
 const wxAdapter = require('./wx-adapter');
 
@@ -17,6 +19,34 @@ function vpH() { return vh0; }
 const WORLD_W = 1620;
 const WORLD_H = 2160;
 const SAVE_KEY = 'taiyi_wx_save_v2';
+
+// ------- 合规文案（WX-V17.8）-------
+// 适龄等级必须与「MP 后台 → 设置 → 基础设置 → 基本信息 → 适龄提示」所选等级
+// 一字不差：平台审核通过后由微信在启动页《健康游戏忠告》右侧统一展示官方标识，
+// 游戏内这份是内容一致的文字版；两处不一致会被判「适龄提示信息不一致」。
+// 改等级只改这一处（smoke 有断言守着，后台清单见设计文档决策 33）。
+const AGE_RATING = '12+';
+// 《健康游戏忠告》官方全文（平台运营规范 3.2.6），一个字都不能改
+const HEALTH_ADVICE = [
+  '抵制不良游戏，拒绝盗版游戏。',
+  '注意自我保护，谨防受骗上当。',
+  '适度游戏益脑，沉迷游戏伤身。',
+  '合理安排时间，享受健康生活。',
+];
+const AGE_NOTICE = [
+  '本游戏为水墨风格的单人闯关休闲游戏，玩法为走位躲避与',
+  '自动施法，画面为手绘水墨风格，不含写实血腥画面。',
+  '未成年人请在家长监护下游玩；游戏内无任何付费项目。',
+];
+// 自查结论：全游戏只调用 wx.setUserCloudStorage，它不在「微信朋友关系」隐私
+// 接口清单（getFriendCloudStorage / getUserCloudStorageKeys 等）内，
+// 且不读取昵称头像位置 → MP 后台可勾「承诺未处理用户任何信息」，
+// 不需要 wx.requirePrivacyAuthorize，也不需要隐私授权弹窗。
+const PRIVACY_NOTICE = [
+  '本游戏不收集你的任何个人信息，不读取昵称、头像、',
+  '位置、通讯录或相册。游戏进度仅保存在本机微信缓存，',
+  '清除缓存或卸载即会丢失。当前版本不开放好友排行榜。',
+];
 
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -197,6 +227,7 @@ function loadSave() {
     talents: { attack: 0, hp: 0, speed: 0, crit: 0 },
     endlessBest: 0,
     runsPlayed: 0,
+    noticeSeen: false,
   };
   const parsed = wxAdapter.loadStorage(SAVE_KEY, null);
   if (!parsed || typeof parsed !== 'object') return fallback;
@@ -206,6 +237,7 @@ function loadSave() {
     merit: Math.max(0, Number(parsed.merit) || 0),
     bestScore: Math.max(0, Number(parsed.bestScore) || 0),
     runsPlayed: Math.max(0, Math.floor(Number(parsed.runsPlayed) || 0)),
+    noticeSeen: Boolean(parsed.noticeSeen),
     clearedStages: Array.isArray(parsed.clearedStages) ? parsed.clearedStages : [],
     selectedStage: STAGES.some((s) => s.id === parsed.selectedStage) ? parsed.selectedStage : 'qinglan',
     talents: {
@@ -345,7 +377,9 @@ function syncBgmState() {
 // 5. 核心战斗状态
 // =========================================================
 let state = 'start'; // 'start' | 'playing' | 'levelup' | 'chest' | 'revive' | 'paused' | 'ended'
-let uiScreen = 'home'; // start 状态子界面：'home' | 'cultivate' | 'rank'
+// 首启先进合规告知页（适龄提示 + 健康游戏忠告 + 隐私说明），确认后进山门。
+// 这一页同时是备案「玩法首张图」的天然素材：游戏名 + 适龄标识 + 忠告全文同屏。
+let uiScreen = save.noticeSeen ? 'home' : 'legal'; // 'home' | 'cultivate' | 'rank' | 'legal'
 let lastTime = Date.now();
 let uiClock = 0; // UI 动画时钟（弹窗态也会推进；elapsed 在弹窗态冻结，不能用于翻牌动画）
 let elapsed = 0;
@@ -390,7 +424,7 @@ let lvGraceUntil = 0; // WX-V17.1：受牌后至此前不弹下一次翻牌
 let lastDivAcceptAt = 0;
 const DIV_MIN_GAP = 8;
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V17.7';
+const BUILD_LABEL = 'WX-V17.8';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -2551,7 +2585,8 @@ function render() {
     else {
       homeEntered = false; // 离开首页 → 下次回首页重播入场动画
       if (uiScreen === 'cultivate') drawModalShifted(drawCultivate);
-      else drawModalShifted(drawRank);
+      else if (uiScreen === 'rank') drawModalShifted(drawRank);
+      else drawModalShifted(drawLegal);
     }
   } else if (state === 'levelup') drawModalShifted(drawLevelupModal);
   else if (state === 'chest') drawModalShifted(drawChestModal);
@@ -2625,9 +2660,11 @@ function wrapLines(text, maxW, font) {
 }
 
 function uiBtn(id, x, y, w, h, label, style) {
-  const st = Object.assign({ bg: '#1b2e34', fg: '#ebc878', border: '#ebc878', size: 21, radius: 12, disabled: false, lw: 2 }, style || {});
+  const st = Object.assign({ bg: '#1b2e34', fg: '#ebc878', border: '#ebc878', size: 21, radius: 12, disabled: false, lw: 2, alpha: 1 }, style || {});
   ctx.save();
-  ctx.globalAlpha = st.disabled ? 0.45 : 1;
+  // 入场淡入要靠调用方传 alpha：这里原来硬写 1，把父级 globalAlpha 覆盖掉了，
+  // 结果首页「按钮依次浮现」只有位移没有淡入（WX-V17.8 修）
+  ctx.globalAlpha = (st.disabled ? 0.45 : 1) * (Number.isFinite(st.alpha) ? st.alpha : 1);
   ctx.fillStyle = st.bg;
   rr(x, y, w, h, st.radius);
   ctx.fill();
@@ -3289,12 +3326,41 @@ function drawStartHome() {
 
   // 按钮（最后浮现）
   ctx.save();
-  ctx.globalAlpha = easeOut(btnP);
+  // 淡入交给每个按钮的 alpha 传入（父级再设一次会平方，淡入拖到 2 倍时长）
   ctx.translate(0, (1 - easeOut(btnP)) * 14);
-  uiBtn('start', 120, 512, 300, 62, '拔剑入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 24, radius: 14 });
-  uiBtn('openCultivate', 44, 610, 218, 50, '功德修炼', { size: 16 });
-  uiBtn('openRank', 278, 610, 218, 50, '天机阁', { size: 16 });
+  const btnA = easeOut(btnP);
+  uiBtn('start', 120, 512, 300, 62, '拔剑入阵', { bg: '#c94a34', fg: '#fff7e2', border: '#ff9b7a', size: 24, radius: 14, alpha: btnA });
+  uiBtn('openCultivate', 44, 610, 218, 50, '功德修炼', { size: 16, alpha: btnA });
+  uiBtn('openRank', 278, 610, 218, 50, '天机阁', { size: 16, alpha: btnA });
   ctx.restore();
+
+  // 适龄提示入口（WX-V17.8）：官方标识由微信在启动页展示，这里是游戏内
+  // 内容一致的文字版；点进去可回看忠告与隐私说明（决策 33）
+  // 不参与入场淡入：合规标识必须任意时刻都可见（审核截图/录屏随时可能截到）
+  ctx.save();
+  const ageBox = 54; // 最小边 ≥ 屏幕最小边 540 的 1/10（T/CADPA 1—2021 5.4-7）
+  ctx.fillStyle = 'rgba(235, 200, 120, 0.12)';
+  rr(44, 692, ageBox, ageBox, 10);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.55)';
+  ctx.lineWidth = 1.4;
+  rr(44, 692, ageBox, ageBox, 10);
+  ctx.stroke();
+  ctx.fillStyle = '#ebc878';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(AGE_RATING, 44 + ageBox / 2, 692 + ageBox / 2 + 1);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#b8c4c0';
+  ctx.font = '13px serif';
+  ctx.fillText('适龄提示', 112, 716);
+  ctx.fillStyle = 'rgba(235, 200, 120, 0.55)';
+  ctx.font = '11px serif';
+  ctx.fillText('健康忠告 · 隐私说明', 112, 736);
+  ctx.restore();
+  hotspots.push({ id: 'openLegal', x: 44, y: 686, w: 320, h: 66, disabled: false });
 
   ctx.fillStyle = 'rgba(235, 200, 120, 0.5)';
   ctx.font = '11px sans-serif';
@@ -3394,6 +3460,93 @@ function drawRank() {
   ctx.font = '12px serif';
   ctx.fillText('微信好友榜将在后续版本随开放数据域开放', W / 2, 552);
   uiBtn('rankBack', 170, 706, 200, 52, '返回山门', { size: 19 });
+}
+
+// =========================================================
+// 10.5 合规页：适龄提示 + 健康游戏忠告 + 隐私说明（WX-V17.8）
+// 依据：微信《适龄提示设置指引》Q1/Q2、平台运营规范 3.2.6、
+// 《未成年人网络游戏适龄提示》T/CADPA 1—2021 5.3(3)/5.4(6)(7)/6.2(3)。
+// 官方 CADPA 标识从官方渠道获取、由微信在启动页展示，游戏内**不复制图标**，
+// 只做与后台等级一字不差的文字提示，避免「适龄提示信息不一致」被驳回。
+// =========================================================
+function drawLegal() {
+  drawOverlay(0.88);
+  drawPanel(30, 96, W - 60, 640);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = 'rgba(235, 200, 120, 0.75)';
+  ctx.font = '13px serif';
+  ctx.fillText('合规信息 · 适龄提示与健康忠告', W / 2, 132);
+
+  // 游戏名：备案「玩法首张图」要求游戏名与提审名一致，这里直接同屏
+  ctx.fillStyle = '#f3ead6';
+  ctx.font = 'bold 30px serif';
+  ctx.fillText('桃木剑下', W / 2, 174);
+  ctx.fillStyle = '#ebc878';
+  ctx.font = '14px serif';
+  ctx.fillText('太乙伏魔录 · 青岚守夜', W / 2, 198);
+
+  // 适龄标识（文字版）
+  const bw = 64;
+  const bh = 54; // 最小边 ≥ 54（屏幕最小边 540 的 1/10）
+  const bx = 76;
+  const by = 214;
+  ctx.save();
+  ctx.fillStyle = 'rgba(235, 200, 120, 0.14)';
+  rr(bx, by, bw, bh, 10);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(235, 200, 120, 0.8)';
+  ctx.lineWidth = 2;
+  rr(bx, by, bw, bh, 10);
+  ctx.stroke();
+  ctx.fillStyle = '#ebc878';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(AGE_RATING, bx + bw / 2, by + bh / 2 + 1);
+  ctx.restore();
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#f3ead6';
+  ctx.font = 'bold 16px serif';
+  ctx.fillText('适龄提示', bx + bw + 16, by + 22);
+  ctx.fillStyle = '#b8c4c0';
+  ctx.font = '12px serif';
+  ctx.fillText(`适合 ${AGE_RATING.replace('+', '')} 周岁及以上用户`, bx + bw + 16, by + 44);
+
+  ctx.fillStyle = '#9fb0aa';
+  ctx.font = '12px serif';
+  AGE_NOTICE.forEach((line, i) => {
+    ctx.fillText(line, 60, 300 + i * 20);
+  });
+
+  ctx.fillStyle = '#ebc878';
+  ctx.font = 'bold 15px serif';
+  ctx.fillText('《健康游戏忠告》', 60, 388);
+  ctx.fillStyle = '#c8d2cc';
+  ctx.font = '14px serif';
+  HEALTH_ADVICE.forEach((line, i) => {
+    ctx.fillText(line, 60, 414 + i * 22);
+  });
+
+  ctx.fillStyle = '#ebc878';
+  ctx.font = 'bold 15px serif';
+  ctx.fillText('隐私说明', 60, 530);
+  ctx.fillStyle = '#9fb0aa';
+  ctx.font = '12px serif';
+  PRIVACY_NOTICE.forEach((line, i) => {
+    ctx.fillText(line, 60, 554 + i * 20);
+  });
+
+  ctx.fillStyle = '#6f807b';
+  ctx.font = '11px serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('客服与反馈：小游戏内点击右上角「…」→ 反馈与投诉', W / 2, 654);
+
+  // 按钮几何固定、只换文案：布局不随入口（首启告知 / 山门回看）变化（决策 32）
+  uiBtn('legalBack', 170, 760, 200, 52, save.noticeSeen ? '返回山门' : '我知道了', { size: 19 });
 }
 
 // 八卦罗盘：纯几何爻条（乾兑离震巽坎艮坤，实爻=阳，断爻=阴），规避真机缺字形
@@ -4028,12 +4181,23 @@ function handleAction(id) {
       } else if (id === 'openRank') {
         uiScreen = 'rank';
         tone(520, 0.05, 'sine', 0.03);
+      } else if (id === 'openLegal') {
+        uiScreen = 'legal';
+        tone(520, 0.05, 'sine', 0.03);
       }
     } else if (uiScreen === 'cultivate') {
       if (id.indexOf('talent:') === 0) buyTalent(id.slice(7));
       else if (id === 'cultBack') uiScreen = 'home';
     } else if (uiScreen === 'rank') {
       if (id === 'rankBack') uiScreen = 'home';
+    } else if (uiScreen === 'legal') {
+      // 首启告知与山门回看共用同一颗按钮：点一下即记入存档，之后不再拦首屏
+      if (id === 'legalBack') {
+        save.noticeSeen = true;
+        persistSave();
+        uiScreen = 'home';
+        tone(560, 0.05, 'sine', 0.03);
+      }
     }
     return;
   }
@@ -4551,6 +4715,9 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     divGap: Math.max(0, Math.round((lastDivAcceptAt + DIV_MIN_GAP - uiClock) * 100) / 100), // 调试：翻牌硬间隔剩余秒数
     divGrades: divCards.map((c) => c.grade),
     divNames: divCards.map((c) => (c.u ? c.u.name : '功德赐福')),
+    // WX-V17.8：合规——适龄等级（必须与 MP 后台所选等级一致）
+    ageRating: AGE_RATING,
+    noticeSeen: Boolean(save.noticeSeen),
     hitDiag: lastHitDiag, // 调试：最近一次命中的热点 id（或落点坐标）
     touchDiag: lastTouchDiag,
     shake: Math.round(shake * 10) / 10,
@@ -4587,6 +4754,14 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     get adFailText() { return AD_FAIL_TEXT; },
     // WX-V17.7：广告位是否已配置真实 adunit（占位值时三个入口全部隐藏）
     adReady,
+    // WX-V17.8：合规文案，供 smoke 逐字校对（忠告一个字都不能改）
+    get ageRating() { return AGE_RATING; },
+    legalText: () => ({
+      age: AGE_RATING,
+      health: HEALTH_ADVICE.slice(),
+      ageNotice: AGE_NOTICE.slice(),
+      privacy: PRIVACY_NOTICE.slice(),
+    }),
     // WX-V17.5：测试专用——清除翻牌门槛，否则受牌后的 DIV_MIN_GAP 会把后续 gainExp 全拦下
     clearDivGate: () => { lastDivAcceptAt = -999; lvGraceUntil = 0; },
     damagePlayer,

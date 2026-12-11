@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
@@ -201,6 +201,53 @@
     }
   }
 
+  // #legalcheck（WX-V17.8）：合规页排版体检。
+  // 合规页 → 逐行扫描亮色区间，量每行文字左右边界（有没有出框/压段）。
+  // 山门   → 定点取样（徽章框/文字行亮度）+ uiClock，判定画没画、淡入有没有走完
+  if (location.hash.includes('legalcheck')) {
+    const S = 780 / 540; // 设备像素/逻辑（画布 backing = 780×1688）
+    const MDY = (Math.round(844 / (390 / 540)) - 860) / 2;
+    const cL = canvas.getContext('2d');
+    const rows = [132, 174, 198, 214, 268, 300, 388, 414, 436, 458, 530, 554, 574, 594, 654];
+    setInterval(() => {
+      const s0 = window.__OHMYGAME_PLAYTEST__ ? window.__OHMYGAME_PLAYTEST__.snapshot() : null;
+      const ui = s0 && s0.uiScreen;
+      if (ui === 'home') {
+        // 定点取样 + uiClock：判定「淡入没走完」还是「根本没画」
+        const at = (lx, ly) => {
+          const d = cL.getImageData(Math.round(lx * S), Math.round(ly * S), 1, 1).data;
+          return Math.round(0.299 * d[0] + 0.587 * d[1] + 0.114 * d[2]);
+        };
+        const grid = [];
+        for (let y = 692; y <= 746; y += 6) {
+          let mx = 0;
+          for (let x = 40; x <= 100; x += 2) { const v = at(x, y); if (v > mx) mx = v; }
+          grid.push(`${y}:${mx}`);
+        }
+        const lab = [];
+        for (let y = 706; y <= 740; y += 3) {
+          let mx = 0;
+          for (let x = 108; x <= 340; x += 2) { const v = at(x, y); if (v > mx) mx = v; }
+          lab.push(`${y}:${mx}`);
+        }
+        console.log(`BADGE clock=${s0.uiClock.toFixed(2)} 徽章[${grid.join(' ')}] 文字[${lab.join(' ')}]`);
+      }
+      const msg = rows.map((ly) => {
+        const dy = Math.round((ly + MDY) * S);
+        const segs = [];
+        let inSeg = false, start = 0;
+        for (let lx = 0; lx <= 540; lx += 2) {
+          const d = lx < 540 ? cL.getImageData(Math.round(lx * S), dy, 1, 1).data : [0, 0, 0];
+          const lum = 0.299 * d[0] + 0.587 * d[1] + 0.114 * d[2];
+          const bright = lum > 42;
+          if (bright && !inSeg) { inSeg = true; start = lx; }
+          if (!bright && inSeg) { inSeg = false; if (lx - start >= 6) segs.push(`${start}-${lx}`); }
+        }
+        return `y${ly}:[${segs.join(',') || 'none'}]`;
+      }).join(' ');
+      console.log(`LEGALCHECK ui=${ui} ` + msg);
+    }, 1200);
+  }
   // #bannertest：进入战斗后强制产生一条播报，便于 #bannerscan 扫描
   if (location.hash.includes('bannertest')) {
     let done = false;

@@ -193,6 +193,32 @@ async function main() {
   check('世界装饰已生成', s.world.decor > 0, `decor=${s.world.decor}`);
   check('贴图加载失败但游戏存活（fallback 生效）', s.spritesLoaded === 0 && s.state === 'start');
 
+  console.log('\n== 1.5 首启合规告知（WX-V17.8） ==');
+  // 新档第一屏是合规告知页，不是山门：适龄提示 + 《健康游戏忠告》+ 隐私说明。
+  // 这一页同时能当备案「玩法首张图」用（要求游戏名+适龄提示+忠告同屏）。
+  check('新档首启动落在合规告知页', s.uiScreen === 'legal', `uiScreen=${s.uiScreen}`);
+  check('告知页状态仍是 start', s.state === 'start');
+  check('适龄等级 12+', s.ageRating === '12+', `ageRating=${s.ageRating}`);
+  {
+    const lt = D().legalText();
+    const want = '抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。'
+      + '适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。';
+    check('《健康游戏忠告》逐字一致（一个字都不能改）',
+      lt.health.length === 4 && lt.health.join('') === want, lt.health.join('|'));
+    check('适龄提示说明已填', lt.ageNotice.length >= 2, `n=${lt.ageNotice.length}`);
+    check('隐私说明声明不收集个人信息', lt.privacy.join('').indexOf('不收集') >= 0, lt.privacy.join(''));
+  }
+  {
+    // 告知页若漏注册山门热点，玩家在被挡住的同时还能点背后按钮 → 必须挡住
+    const ids = D().hotspotList().map((h) => h.id);
+    check('告知页未注册山门按钮', ids.indexOf('start') < 0 && ids.indexOf('openLegal') < 0, ids.join('|'));
+    check('告知页只有告知按钮可点', ids.indexOf('legalBack') >= 0, ids.join('|'));
+  }
+  tapL(270, 786); // legalBack (170,760,200x52) 心
+  s = P();
+  check('确认后进入山门', s.uiScreen === 'home', `uiScreen=${s.uiScreen}`);
+  check('告知已记入存档（之后不再拦首屏）', D().save.noticeSeen === true);
+
   console.log('\n== 2. 天机阁 / 功德修炼界面 ==');
   tapL(387, 635); // 天机阁按钮（WX-V13 右半宽钮 (278,610,218,50) 心 (387,635)）
   s = P();
@@ -428,7 +454,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V17.7' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V17.8' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log('\n== 13. WX-V17.2 顶部安全区与底部技能栏 ==');
   // 用干净的局查底栏：长跑后玩家可能已捡到法门，直接用长跑快照会变成 flaky 断言
@@ -626,6 +652,28 @@ async function main() {
   const lvHs = D().hotspotList().map((h) => h.id);
   check('翻牌弹窗无再摇按钮', lvHs.indexOf('refresh') < 0, `state=${s.state} hs=${lvHs.join(',')}`);
   check('翻牌弹窗受牌按钮仍在', lvHs.indexOf('accept') >= 0 || lvHs.indexOf('tube') >= 0, lvHs.join(','));
+  console.log('\n== 19. 山门合规入口（WX-V17.8） ==');
+  // 首启告知只看一次；之后玩家要能随时回看（法律要求可查阅，不能只弹一次就消失）
+  D().returnToStart();
+  stepMany(2);
+  s = P();
+  check('回到山门', s.uiScreen === 'home' && s.state === 'start', `state=${s.state}`);
+  {
+    const ids = D().hotspotList().map((h) => h.id);
+    check('山门有适龄提示入口', ids.indexOf('openLegal') >= 0, ids.join('|'));
+  }
+  tapL(150, 719); // openLegal (44,686,320x66) 心
+  s = P();
+  check('点适龄标识进入合规页', s.uiScreen === 'legal', `uiScreen=${s.uiScreen}`);
+  {
+    const ids = D().hotspotList().map((h) => h.id);
+    check('回看时按钮改为返回山门（不是我知道了）', ids.length === 1 && ids[0] === 'legalBack', ids.join('|'));
+  }
+  tapL(270, 786); // legalBack
+  s = P();
+  check('合规页可返回山门', s.uiScreen === 'home', `uiScreen=${s.uiScreen}`);
+  check('回看不重复落盘判定', D().save.noticeSeen === true);
+
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);
 }
