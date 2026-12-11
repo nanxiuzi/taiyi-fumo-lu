@@ -112,6 +112,27 @@
       "path": ".ohmygame/local/references/200c80b5a671a6c298815fbedf8bb34e.jpg",
       "origin": "uploaded",
       "purpose": "reference"
+    },
+    "c151ee68-4b58-4e16-8951-bd4f1f2d499b": {
+      "name": "Chinese-ink-wash-game-share-card-A-lone.png",
+      "path": ".ohmygame/media/generated/Chinese-ink-wash-game-share-card-A-lone.png",
+      "origin": "generated",
+      "purpose": "asset",
+      "prompt": "Chinese ink-wash game share card. A lone Taoist priest in dark blue-grey robes with a wide-brimmed hat and a wooden sword stands in the center-left foreground on a mountain path at night, seen from behind at three-quarter angle, calm and resolute. Behind him a steep misty mountain ridge with a ruined temple gate, a huge pale moon low in the sky, swirling dark clouds. Faint glowing golden talisman papers and drifting blue-green ghost lanterns float around him. Deep teal-black background (#060e12 to #0d1a20), vermilion accents (#c94a34), warm gold highlights (#ebc878), jade-green mist (#6bc0a0), rice-paper cream tint (#f3ead6). Traditional Chinese brush painting texture, bold ink strokes, strong silhouette and high contrast so it reads clearly as a small thumbnail. No text, no letters, no watermark, no border."
+    },
+    "e276500a-d0b8-44e7-96bf-782874fa97c5": {
+      "name": "Chinese-ink-wash-game-share-card-with-a.png",
+      "path": ".ohmygame/media/generated/Chinese-ink-wash-game-share-card-with-a.png",
+      "origin": "generated",
+      "purpose": "asset",
+      "prompt": "Chinese ink-wash game share card with a BRIGHT, high-key composition that stays readable as a tiny thumbnail. Large pale-gold full moon occupying the upper right third, filling much of the frame. Silhouetted Taoist priest with wide-brimmed hat and wooden sword stands in dramatic contrast against the glowing moon disc, mid-frame right, seen from behind. Foreground: layered jade-green and cream mist bands across a mountain path, a stone lantern glowing warm gold on the left. A few vermilion red talisman papers flutter in the air, catching light. Palette weighted toward luminous rice-paper cream (#f3ead6), soft gold (#ebc878), pale jade (#8fd4b4) and muted slate blue-grey shadows; only small areas of dark ink. Minimal black area overall, soft misty gradients, traditional Chinese brush painting. No text, no letters, no watermark, no border."
+    },
+    "cf1d1b53-0c9d-4d41-9838-c790bffc22ce": {
+      "name": "Chinese-ink-wash-game-key-art-balanced-e.png",
+      "path": ".ohmygame/media/generated/Chinese-ink-wash-game-key-art-balanced-e.png",
+      "origin": "generated",
+      "purpose": "asset",
+      "prompt": "Chinese ink-wash game key art, balanced exposure with strong contrast. Composition: luminous pale-gold full moon disc in the upper right, glowing soft cream (#f3e0bf). A Taoist priest in silhouette — wide-brimmed hat, flowing robes, wooden sword — stands center-left, rendered in near-black ink so he reads as a crisp dark shape against the bright moonlit mist behind him. He occupies about one quarter of the frame height. Mid-tone jade-green (#7fb89c) and grey-blue mist bands flow across the middle ground, mountains receding into soft pale haze at the top left. A warm gold stone lantern glows at the lower left. Two vermilion talisman papers drift in the air. Exposure balance: roughly 40% luminous pale cream moon and mist, 40% mid-tone jade and slate mist, 20% deep near-black ink shadows in the figure, foreground rocks and lower corners. Traditional Chinese brush painting, visible brush texture, high readability at thumbnail size. No text, no letters, no watermark, no border."
     }
   }
 }

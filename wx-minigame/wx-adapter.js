@@ -4,11 +4,36 @@
  * WebAudio 提示音、震动反馈、激励视频广告与微信好友榜分数上报。
  */
 
+// WX-V17.5：广告位键名必须与调用方 `showRewardedAd(slot)` 完全一致。
+// 旧版叫 refresh / doubleMerit，而调用点传的是 'divination' / 'double'，
+// 查不到就落到 `|| revive` —— 上线后「再摇灵签」和「双倍功德」都会去
+// 请求复活位的 adunit，收益记错位置，也不合广告位使用规范。
 const WX_AD_UNIT_IDS = {
-  refresh: 'adunit-taiyi-refresh-placeholder',
   revive: 'adunit-taiyi-revive-placeholder',
-  doubleMerit: 'adunit-taiyi-double-placeholder',
+  divination: 'adunit-taiyi-divination-placeholder',
+  double: 'adunit-taiyi-double-placeholder',
 };
+
+// 占位 adunit 统一后缀：只要还带着 placeholder 就说明流量主还没开，
+// 这种包绝不能放奖（见 showRewardedAd 尾注）。
+const ADUNIT_PLACEHOLDER_MARK = '-placeholder';
+
+function isPlaceholderAdUnit(id) {
+  return !id || String(id).indexOf(ADUNIT_PLACEHOLDER_MARK) >= 0;
+}
+
+// 开发环境判定：仅开发者工具 / 体验版允许「广告放不出来也放行」，
+// 保证内部调试不被流量主卡住；正式版一律按真实播放结果结算。
+function isDevEnv() {
+  try {
+    if (typeof wx.getAccountInfoSync !== 'function') return false;
+    const info = wx.getAccountInfoSync();
+    const v = info && info.miniProgram && info.miniProgram.envVersion;
+    return v === 'develop' || v === 'trial';
+  } catch (_) {
+    return false;
+  }
+}
 
 function createViewport(logicalW, logicalH) {
   // 画布尺寸 = 屏幕 CSS 像素 × dpr；但触摸坐标映射全部使用【屏幕 CSS 像素坐标系】。
@@ -160,27 +185,56 @@ function vibrate() {
 
 function showRewardedAd(slot) {
   return new Promise((resolve) => {
-    // 占位广告位阶段：广告组件缺失或 show/load 失败时直接透发放行，
-    // 避免「观影复活/双倍/再抽」在真机上无反应（接入正式广告位后移除此透传）。
-    const passthrough = () => ({ rewarded: true, channel: 'wx', passthrough: true });
-    if (typeof wx.createRewardedVideoAd !== 'function') {
-      resolve(passthrough());
+    // WX-V17.5：修复「广告没看却拿到奖励」纯收益漏洞。
+    // 旧版 show→load 全链失败后 resolve(passthrough())，而 passthrough 返回
+    // rewarded:true —— 带着占位 adunit 提审时广告永远放不出来，玩家却照样
+    // 拿到复活/双倍/再摇。激励视频「必须真实播放」也是审核重点项。
+    // 现规则：
+    //   1) 占位 adunit（流量主未开）→ 只在开发/体验版放行，正式版一律不发奖；
+    //   2) 广告组件不存在或 show/load 失败 → 只有开发版放行，正式版不发奖；
+    //   3) 正常播放 → 以 videoAd.onClose 的 isEnded 为准（看到底才发奖）。
+    const devBypass = () => ({ rewarded: true, channel: 'wx', bypass: 'dev' });
+    const fail = (reason) => (isDevEnv()
+      ? Object.assign(devBypass(), { bypassReason: reason })
+      : { rewarded: false, channel: 'wx', bypassReason: reason });
+
+    const adUnitId = WX_AD_UNIT_IDS[slot];
+    if (isPlaceholderAdUnit(adUnitId)) {
+      // 换正式 adunit 后会走到下面真实流程
+      resolve(fail(`placeholder-adunit:${slot}`));
       return;
     }
-    const adUnitId = WX_AD_UNIT_IDS[slot] || WX_AD_UNIT_IDS.revive;
-    const videoAd = wx.createRewardedVideoAd({ adUnitId });
+    if (typeof wx.createRewardedVideoAd !== 'function') {
+      resolve(fail('no-ad-component'));
+      return;
+    }
+
+    let videoAd;
+    try {
+      videoAd = wx.createRewardedVideoAd({ adUnitId });
+    } catch (err) {
+      resolve(fail('create-failed'));
+      return;
+    }
+    // 防止 onClose 与 catch 双重 resolve 造成奖励发两次
+    let settled = false;
+    const finish = (payload) => {
+      if (settled) return;
+      settled = true;
+      try { videoAd.offClose(onClose); } catch (_) {}
+      resolve(payload);
+    };
     const onClose = (res) => {
-      videoAd.offClose(onClose);
-      resolve({ rewarded: !res || Boolean(res.isEnded), channel: 'wx' });
+      const watched = !res || Boolean(res.isEnded);
+      finish({ rewarded: watched, channel: 'wx', incomplete: !watched });
     };
     videoAd.onClose(onClose);
+    const onError = (err) => finish(fail(`show-failed:${(err && err.errMsg) || 'unknown'}`));
+    try { videoAd.onError(onError); } catch (_) {}
     videoAd
       .show()
       .catch(() => videoAd.load().then(() => videoAd.show()))
-      .catch((err) => {
-        videoAd.offClose(onClose);
-        resolve(Object.assign(passthrough(), { error: err }));
-      });
+      .catch(onError);
   });
 }
 
@@ -195,6 +249,8 @@ function submitWxFriendScore(score) {
 
 module.exports = {
   WX_AD_UNIT_IDS,
+  isPlaceholderAdUnit,
+  isDevEnv,
   createViewport,
   loadImage,
   createAudio,

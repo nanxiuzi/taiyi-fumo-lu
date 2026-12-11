@@ -39,12 +39,19 @@
     onShow: (fn) => { window.__wxShow = fn; },
     onHide: (fn) => {},
     vibrateShort() {}, vibrateLong() {},
+    // WX-V17.5：分享与启动参数桩（仅开发壳，不入包）
+    getLaunchOptionsSync: () => ({ query: window.__launchQuery || {} }),
+    getAccountInfoSync: () => ({ miniProgram: { envVersion: 'develop' } }),
+    showShareMenu() {},
+    onShareAppMessage(fn) { window.__shareAppMessage = fn; },
+    onShareTimeline(fn) { window.__shareTimeline = fn; },
     // 广告桩：show 后 400ms 自动回调 onClose({isEnded:true})，模拟完整观看；
     // 修复旧桩 onClose 永不触发导致复活/再摇/双倍在预览壳全部卡死的问题（仅开发壳，不入包）
     createRewardedVideoAd: () => {
       const ad = {
         load: async () => {},
         onClose(fn) { ad._close = fn; },
+        offClose() { ad._close = null; },
         onError(fn) { ad._err = fn; },
       };
       ad.show = async () => {
@@ -238,6 +245,39 @@
       // 血条区（abs 117.5~130.5）必须保持是血条本身，不被大字扰乱
       console.log(`BANNERSCAN hudBottom=${hudBottom} bannerY=${s.bannerY} bands=[${bands.join(' ')}]`);
     }, 1000);
+  }
+  // #sharecheck（WX-V17.5）：验分享卡真被注册且字段完整
+  if (location.hash.includes('sharecheck')) {
+    setTimeout(() => {
+      const am = window.__shareAppMessage;
+      const tlv = window.__shareTimeline;
+      console.log(`SHARECHECK appMessage=${typeof am} timeline=${typeof tlv}`);
+      try {
+        const card = am ? am() : null;
+        console.log('SHARECHECK card=' + JSON.stringify(card));
+        // 注意：预览壳的页面在 wx-minigame/ 下，而资源构建在项目根 assets/
+        // （构建时复制进 dist-wx/assets/），所以相对路径在壳里会 404
+        // ——— 与 spritesLoaded 0/9 同一原因，不是分享卡本身的问题。
+        // 这里把两个候选都试一遗，并打印真机真实用到的相对路径。
+        const candidates = [card.imageUrl, '../' + card.imageUrl];
+        let done = 0;
+        candidates.forEach((src, i) => {
+          const img = new Image();
+          img.onload = () => {
+            console.log(`SHARECHECK imageOK[${i}] ${src} ${img.width}x${img.height}`);
+            if (++done === candidates.length) console.log(`SHARECHECK 真机路径=${card.imageUrl}（包内相对路径）`);
+          };
+          img.onerror = () => {
+            console.log(`SHARECHECK imageMISS[${i}] ${src}`);
+            if (++done === candidates.length) console.log(`SHARECHECK 真机路径=${card.imageUrl}（包内相对路径）`);
+          };
+          img.src = src;
+        });
+        console.log('SHARECHECK timeline=' + JSON.stringify(tlv ? tlv() : null));
+      } catch (err) {
+        console.log('SHARECHECK error: ' + err.message);
+      }
+    }, 1500);
   }
   // #hudscan（WX-V17.2）：验顶部 HUD 避让安全区/胶囊 + 底部技能栏真的画在下方
   // 逻辑竖扫描：在给定 x 上从上往下找亮色像素，报告首个亮点、顶栏底沿、底部栏范围

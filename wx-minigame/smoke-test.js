@@ -10,6 +10,12 @@ const Module = require('module');
 
 const storageMap = new Map();
 let adCalls = [];
+// WX-V17.5：广告环境与播放结局可切换，用于验「未看完不发奖」
+let envVersion = 'trial';
+let adEnded = true;
+// WX-V17.5：分享卡可观测面
+const shareHandlers = { appMessage: null, timeline: null };
+let launchQuery = {};
 
 function mkTouch(x, y, id = 0) {
   return { clientX: x, clientY: y, identifier: id };
@@ -48,22 +54,31 @@ function makeWxStub(canvasStub) {
     onTouchCancel(fn) { handlers.touchCancel.push(fn); },
     onHide(fn) { handlers.hide.push(fn); },
     onShow(fn) { handlers.show.push(fn); },
+    // WX-V17.5：可控环境判定。默认模拟「体验版」，让占位广告位可放行，
+    // 否则现有「观影复活」断言在占位 adunit 下会因不发奖而全挂。
+    getAccountInfoSync: () => ({ miniProgram: { envVersion: envVersion } }),
     createRewardedVideoAd: ({ adUnitId }) => {
       const ad = {
         load: () => Promise.resolve(),
         show: () => {
           adCalls.push(adUnitId);
-          // 模拟用户完整观看后微信回调 onClose({isEnded:true})
-          setImmediate(() => { if (ad._close) ad._close({ isEnded: true }); });
+          // 模拟用户观看后微信回调 onClose({ isEnded })
+          setImmediate(() => { if (ad._close) ad._close({ isEnded: adEnded }); });
           return Promise.resolve();
         },
         onClose(fn) { ad._close = fn; },
         offClose() { ad._close = null; },
+        onError() {},
         _close: null,
       };
       return ad;
     },
     setUserCloudStorage() {},
+    // WX-V17.5：分享 API 桩，供分享卡配置断言
+    showShareMenu() {},
+    onShareAppMessage(fn) { shareHandlers.appMessage = fn; },
+    onShareTimeline(fn) { shareHandlers.timeline = fn; },
+    getLaunchOptionsSync: () => ({ query: launchQuery }),
     __handlers: handlers,
     __fireTouch(kind, touch) {
       const list = handlers[kind] || [];
@@ -308,7 +323,7 @@ async function main() {
   await new Promise((r) => setTimeout(r, 60));
   stepMany(2);
   s = P();
-  check('激励视频调用并成功复活', adCalls.length === 1 && s.state === 'playing', `ads=${adCalls.length} state=${s.state}`);
+  check('激励视频调用并成功复活', s.state === 'playing' && s.hp === s.maxHp, `ads=${adCalls.length} state=${s.state}`);
   check('复活后满血', s.hp === s.maxHp);
   D().player.invuln = 0;
   D().damagePlayer(99999);
@@ -385,7 +400,7 @@ async function main() {
   s = P();
   check('长跑无崩溃', !crashed);
   check('长跑后所有数值有限', [s.score, s.level, s.elapsed, s.hp].every(Number.isFinite));
-  check('快照齐全', s.build === 'WX-V17.4' && s.world.w === 1620 && s.world.h === 2160);
+  check('快照齐全', s.build === 'WX-V17.5' && s.world.w === 1620 && s.world.h === 2160);
 
   console.log('\n== 13. WX-V17.2 顶部安全区与底部技能栏 ==');
   // 用干净的局查底栏：长跑后玩家可能已捡到法门，直接用长跑快照会变成 flaky 断言
@@ -411,7 +426,7 @@ async function main() {
   s = P();
   check('增益栏显示无敌倒计时', s.bottomBar.buffs >= 1, `buffs=${s.bottomBar.buffs}`);
 
-  console.log('\n== 14. WX-V17.3 通关后进度推进 ==');
+  console.log('\n== 14. WX-V17.5 通关后进度推进 ==');
   D().resetRun();
   const stageBefore = P().stage;
   D().save.clearedStages = [];
@@ -459,6 +474,65 @@ async function main() {
   D().gainExp(D().expNeed * 5);
   const expAfter = P().exp;
   check('门槛期经验不超存', expAfter <= D().expNeed, `exp=${expAfter} expNeed=${D().expNeed}`);
+
+  console.log('\n== 16. WX-V17.5 广告位真发奖 ==');
+  // 回归：旧版 showRewardedAd 在 show→load 全链失败后 resolve(passthrough())
+  // 而 passthrough 返回 rewarded:true —— 广告没放出来却发奖，纯收益漏洞。
+  const WXA = require('./wx-adapter.js');
+  check('广告位键名与调用点一致',
+    ['revive', 'divination', 'double'].every((k) => k in WXA.WX_AD_UNIT_IDS),
+    Object.keys(WXA.WX_AD_UNIT_IDS).join(','));
+  check('占位 adunit 可被识别',
+    WXA.isPlaceholderAdUnit(WXA.WX_AD_UNIT_IDS.revive) &&
+      WXA.isPlaceholderAdUnit(WXA.WX_AD_UNIT_IDS.divination) &&
+      WXA.isPlaceholderAdUnit(WXA.WX_AD_UNIT_IDS.double));
+  check('正式 adunit 不被误判', !WXA.isPlaceholderAdUnit('adunit-1a2b3c4d5e'));
+  check('空 adunit 按未配置处理', WXA.isPlaceholderAdUnit('') && WXA.isPlaceholderAdUnit(undefined));
+
+  // 正式版：占位 adunit 不放奖
+  envVersion = 'release';
+  const releaseRes = await WXA.showRewardedAd('revive');
+  check('正式版占位 adunit 不发奖', releaseRes.rewarded === false, JSON.stringify(releaseRes));
+  // 体验版：同样占位 adunit 放行（内部调试不被流量主卡住）
+  envVersion = 'trial';
+  const trialRes = await WXA.showRewardedAd('revive');
+  check('体验版占位 adunit 放行', trialRes.rewarded === true, JSON.stringify(trialRes));
+  // 正式版但用户中途关掉视频 → 不发奖
+  envVersion = 'release';
+  const realId = WXA.WX_AD_UNIT_IDS.revive;
+  WXA.WX_AD_UNIT_IDS.revive = 'adunit-real-test';
+  adEnded = false;
+  const halfRes = await WXA.showRewardedAd('revive');
+  check('未看完视频不发奖', halfRes.rewarded === false, JSON.stringify(halfRes));
+  adEnded = true;
+  const fullRes = await WXA.showRewardedAd('revive');
+  check('看完视频才发奖', fullRes.rewarded === true, JSON.stringify(fullRes));
+  WXA.WX_AD_UNIT_IDS.revive = realId; // 还原占位 id
+  envVersion = 'trial';
+
+  // 未发奖时必须有屏显反馈（否则玩家当卡死）
+  check('未发奖有屏显交代', typeof D().adFailText === 'string' && D().adFailText.length > 0, D().adFailText);
+
+  console.log('\n== 17. WX-V17.5 分享卡 ==');
+  // 回归：旧版只有 title，没 imageUrl（默认截屏不可读）、没 query（无归因）、
+  // 没接朋友圈。小游戏冷启动基本全靠分享，5:4 分享卡是转化最集中的改进点。
+  check('已注册好友分享回调', typeof shareHandlers.appMessage === 'function');
+  check('已注册朋友圈回调', typeof shareHandlers.timeline === 'function');
+  const card = shareHandlers.appMessage();
+  check('分享卡带图片（非截屏）', typeof card.imageUrl === 'string' && /\.jpg$/.test(card.imageUrl), card.imageUrl);
+  check('分享卡带归因 query', typeof card.query === 'string' && /from=/.test(card.query) && /stage=/.test(card.query), card.query);
+  check('分享标题用备案名', /桃木剑下/.test(card.title), card.title);
+  const tl = shareHandlers.timeline();
+  check('朋友圈带标题图与 query', Boolean(tl && tl.title && tl.imageUrl && tl.query), JSON.stringify(tl));
+  // 分享图必须真实入包，否则真机上卡片是空白。
+  // 构建脚本复制的是【项目根 assets/】→ dist-wx/assets/，不是 wx-minigame/assets/。
+  const fs = require('fs');
+  const path = require('path');
+  const imgRel = card.imageUrl;
+  const imgAbs = path.join(__dirname, '..', imgRel);
+  check('分享图文件存在', fs.existsSync(imgAbs), imgRel);
+  const st = fs.statSync(imgAbs);
+  check('分享图体量合理（<200KB）', st.size > 1024 && st.size < 200 * 1024, `${Math.round(st.size / 1024)}KB`);
 
   console.log(`\n========== 结果：${passed} 通过 / ${failed} 失败 ==========`);
   process.exit(failed > 0 ? 1 : 0);

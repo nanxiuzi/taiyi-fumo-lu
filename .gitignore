@@ -3,6 +3,7 @@ dist/
 dist-wx/
 .ohmygame/local/
 .ohmygame/media/
+.ohmygame/jobs/
 plugins/
 __pycache__/
 *.pyc

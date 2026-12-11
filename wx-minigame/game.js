@@ -376,12 +376,12 @@ let comboTimer = 0;
 let lastComboMilestone = 0;
 let comboBannerTimer = 0;
 let comboBannerText = '';
-let comboBannerY = HUD_TOP + 92 + 56; // WX-V17.4：播报实际绘制 y，供快照/像素探针校对
+let comboBannerY = HUD_TOP + 92 + 56; // WX-V17.5：播报实际绘制 y，供快照/像素探针校对
 let hintTimer = 7;
 let tubeShakeT = 0;
 let pendingDivAt = 0; // 翻牌动画起点（uiClock 秒）
 let lvGraceUntil = 0; // WX-V17.1：受牌后至此前不弹下一次翻牌
-// WX-V17.4：翻牌硬间隔。
+// WX-V17.5：翻牌硬间隔。
 // 根因：lvGraceUntil 只拦弹窗不拦入账，缓冲期内经验全部存着，解禁瞬间直接溢出，
 // 表现为刚受牌又翻。实测（.tmp-divsim.js）间隔为 12.4 → 1.9 → 12.6 → 2.0 的冷热交替，
 // 最短 1.3s；而把缓冲从 1.1s 加到 2.0s 反而更差（中位 7.9s → 4.9s）。
@@ -389,7 +389,7 @@ let lvGraceUntil = 0; // WX-V17.1：受牌后至此前不弹下一次翻牌
 let lastDivAcceptAt = 0;
 const DIV_MIN_GAP = 8;
 let nanFixes = 0;
-const BUILD_LABEL = 'WX-V17.4';
+const BUILD_LABEL = 'WX-V17.5';
 
 // 结果页数据（canvas 结算界面用）
 let resultView = null;
@@ -765,7 +765,7 @@ function closeChest() {
 
 function gainExp(n) {
   exp += n;
-  // WX-V17.4：下次翻牌的门槛 = max(受牌缓冲结束, 距上次受牌 DIV_MIN_GAP 秒)。
+  // WX-V17.5：下次翻牌的门槛 = max(受牌缓冲结束, 距上次受牌 DIV_MIN_GAP 秒)。
   // 门槛期内经验不丢，但最多填满下一条——绝不超存。
   // 关键：先前的 `if (uiClock < lvGraceUntil) return;` 只是不弹窗，经验却全部存着，
   // 解禁那一刻 exp 远超 expNeed，只减一次就翻，剩下抵消半条 → 连续两三次翻牌。
@@ -2946,7 +2946,7 @@ function drawHintAndBanner() {
     ctx.font = 'bold 24px serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    // WX-V17.4：连斩/受牌等播报下移到战斗区中上部。
+    // WX-V17.5：连斩/受牌等播报下移到战斗区中上部。
     // 原 y=170 而 HUD 底沿在 175.5（HUD_TOP 83.5 + barH 92），文字直接压在
     // 气血条（abs 117.5~130.5）与灵石条上——玩家根本读不到血。
     // 现在取 HUD 底沿再下 56px，既离开顶栏，又仍在战况可视区。
@@ -4085,16 +4085,29 @@ function applyRevive() {
   playSfx('levelup', 520, 0.14);
 }
 
+// WX-V17.5：广告未真实看完时必须给玩家一个明确交代，
+// 旧版只管 if (ok)，失败时按钮点下去毫无反应，玩家会当成卡死。
+const AD_FAIL_TEXT = '未完整观看，奖励未发放';
+function noticeAdNotRewarded() {
+  showComboBanner(AD_FAIL_TEXT);
+  tone(220, 0.12, 'sine', 0.03);
+}
+
 function requestRevive() {
   showRewardedAd('revive').then((ok) => {
     if (ok) applyRevive();
+    else noticeAdNotRewarded();
   });
 }
 
 function requestDivinationReroll() {
   if (levelupRefreshed || tubeShakeT > 0 || state !== 'levelup') return;
   showRewardedAd('divination').then((ok) => {
-    if (!ok || state !== 'levelup') return;
+    if (!ok) {
+      if (state === 'levelup') noticeAdNotRewarded();
+      return;
+    }
+    if (state !== 'levelup') return;
     levelupRefreshed = true;
     resetDivinationUI();
     shakeTube();
@@ -4106,7 +4119,11 @@ function requestDoubleMerit() {
   if (doubleClaimed || lastRunEarned <= 0 || state !== 'ended') return;
   const amount = lastRunEarned;
   showRewardedAd('double').then((ok) => {
-    if (!ok || state !== 'ended') return;
+    if (!ok) {
+      if (state === 'ended') noticeAdNotRewarded();
+      return;
+    }
+    if (state !== 'ended') return;
     doubleClaimed = true;
     save.merit += amount;
     persistSave();
@@ -4270,7 +4287,7 @@ function resetRun() {
   exp = 0;
   expNeed = isNewbieRun() ? 5 : 7;
   lvGraceUntil = 0; // WX-V17.1：新局清除受牌缓冲区
-  lastDivAcceptAt = 0; // WX-V17.4：新局清除翻牌间隔起点
+  lastDivAcceptAt = 0; // WX-V17.5：新局清除翻牌间隔起点
   combo = 0;
   comboTimer = 0;
   lastComboMilestone = 0;
@@ -4411,12 +4428,60 @@ if (typeof wx.onShow === 'function') {
     syncBgmState();
   });
 }
-// 分享卡片：标题以备案名开头，与微信主体名称一致
+// =========================================================
+// 分享卡片（WX-V17.5）
+// 旧版只有一个标题：默认截屏做卡（竖屏割草游戏截屏几乎不可读）、没有 query
+// （无法做邀请归因）、也没接朋友圈。小游戏冷启动基本全靠分享裂变，
+// 5:4 分享卡是转化率最集中的改进点。
+// =========================================================
+const SHARE_IMAGE = 'assets/share_card.jpg';
+const SHARE_TITLE_BASE = '桃木剑下 · 太乙伏魔录青岚守夜';
+
+// 启动参数归因（WX-V17.5）：从分享卡进来时读 query，
+// 供 shareQuery 往下传，也便于后续接「好友同阵」。
+let shareEntry = { from: '', stage: '' };
+function readLaunchQuery() {
+  try {
+    if (typeof wx.getLaunchOptionsSync !== 'function') return;
+    const opt = wx.getLaunchOptionsSync();
+    const q = (opt && opt.query) || {};
+    shareEntry = { from: q.from || '', stage: q.stage || '' };
+  } catch (_) {
+    shareEntry = { from: '', stage: '' };
+  }
+}
+readLaunchQuery();
+
+// 分享卡文案跟随进度变：已在打第二关的人，卡片就不该还像新游戏。
+function shareTitle() {
+  const cleared = (save.clearedStages || []).length;
+  const best = Math.max(save.bestScore || 0, 0);
+  if (best >= 3000) return `${SHARE_TITLE_BASE} · 单局 ${best} 功德`;
+  if (cleared >= 2) return `${SHARE_TITLE_BASE} · 已镇压 ${cleared} 阵`;
+  if (cleared >= 1) return `${SHARE_TITLE_BASE} · 已破青岚山`;
+  return SHARE_TITLE_BASE;
+}
+
+// 邀请归因：带上来源与关卡，后续接「好友同阵」时可直接读。
+function shareQuery() {
+  const stage = (activeStage && activeStage.id) || save.selectedStage || 'qinglan';
+  const from = shareEntry.from ? 'share' : 'menu';
+  return `from=${from}&stage=${stage}`;
+}
+
+function shareCard() {
+  return { title: shareTitle(), imageUrl: SHARE_IMAGE, query: shareQuery() };
+}
+
 if (typeof wx.showShareMenu === 'function') {
   try { wx.showShareMenu({ withShareTicket: false, menus: ['shareAppMessage', 'shareTimeline'] }); } catch (_) {}
 }
 if (typeof wx.onShareAppMessage === 'function') {
-  wx.onShareAppMessage(() => ({ title: '桃木剑下 · 太乙伏魔录青岚守夜' }));
+  wx.onShareAppMessage(() => shareCard());
+}
+if (typeof wx.onShareTimeline === 'function') {
+  // 朋友圈单页模式：只能用 title + query + imageUrl，不能带 path
+  wx.onShareTimeline(() => ({ title: shareTitle(), query: shareQuery(), imageUrl: SHARE_IMAGE }));
 }
 
 // =========================================================
@@ -4476,7 +4541,7 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     shake: Math.round(shake * 10) / 10,
     // WX-V17.2：顶部安全区与底部技能栏（真机适配回归点）
     hudTop: Math.round(HUD_TOP * 10) / 10,
-    bannerY: Math.round(comboBannerY * 10) / 10, // WX-V17.4：连斩播报位置
+    bannerY: Math.round(comboBannerY * 10) / 10, // WX-V17.5：连斩播报位置
     hudRight: Math.round(HUD_RIGHT * 10) / 10,
     safeTop: Math.round(vp.safeTop * 10) / 10,
     capsuleBottom: vp.capsule ? Math.round(vp.capsule.bottom * 10) / 10 : null,
@@ -4503,7 +4568,9 @@ globalThis.__OHMYGAME_PLAYTEST__ = {
     pickCard,
     acceptPickedCard,
     showBanner: showComboBanner,
-    // WX-V17.4：测试专用——清除翻牌门槛，否则受牌后的 DIV_MIN_GAP 会把后续 gainExp 全拦下
+    // WX-V17.5：未发奖提示文案，供测试校对
+    get adFailText() { return AD_FAIL_TEXT; },
+    // WX-V17.5：测试专用——清除翻牌门槛，否则受牌后的 DIV_MIN_GAP 会把后续 gainExp 全拦下
     clearDivGate: () => { lastDivAcceptAt = -999; lvGraceUntil = 0; },
     damagePlayer,
     spawnPickup,
